@@ -46,7 +46,8 @@ router.get('/search', async (req, res) => {
     const limit = parseInt(req.query.limit) || 20;
     const offset = parseInt(req.query.offset) || 0;
     
-    const client = await pool.connect();
+    const client = await pool.connect().then(() => console.log('✅ Conectado a PostgreSQL'))
+  .catch(err => console.error('❌ Error detallado al conectar a PostgreSQL:', err.message));
     try {
         let condiciones = [];
         let params = [];
@@ -280,7 +281,9 @@ router.get('/:id/relacionados', async (req, res) => {
         return res.status(400).json({ error: 'ID de poema inválido' });
     }
 
-    const client = await pool.connect();
+    const client = await pool.connect()
+    .then(() => console.log('✅ Conectado a PostgreSQL'))
+    .catch(err => console.error('❌ Error detallado al conectar a PostgreSQL:', err.message));
     try {
         const actualRes = await client.query('SELECT eco, transgresion, katarsis FROM public.poemas WHERE id = $1', [poemaId]);
         if (actualRes.rows.length === 0) {
