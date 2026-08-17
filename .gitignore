@@ -1,0 +1,13 @@
+# Entornos virtuales
+.venv/
+venv/
+env/
+
+# Carpetas de modelos o datos grandes
+orfeo/
+
+# Carpetas de node_modules
+node_modules/
+
+# Archivos de configuración
+.env
