@@ -3,26 +3,8 @@ const path = require('path');
 const router = express.Router();
 const pool = require('../db/connection'); 
 
-
 // Variable global para mantener el modelo cargado en memoria
 let orfeoPipeline = null;
-
-/*async function getOrfeoPipeline() {
-    // Forzamos la carga limpia eliminando el singleton temporalmente para descartar caché
-    if (!orfeoPipeline) {
-        console.log("⏳ Cargando el modelo local 'orfeo' desde cero...");
-        
-        env.allowRemoteModels = false;
-        env.localModelPath = path.resolve(__dirname, '../'); 
-        
-        orfeoPipeline = await pipeline('text-classification', 'orfeo', {
-            top_k: null
-        });
-        
-        console.log("✅ ¡Modelo 'orfeo' recargado!");
-    }
-    return orfeoPipeline;
-}*/
 
 function clasificarEtimologia(rawText) {
   if (!rawText) return "desconocido";
@@ -39,28 +21,32 @@ function clasificarEtimologia(rawText) {
   return "otros";
 }
 
-// --- COLOCA ESTO ANTES DE CUALQUIER RUTA QUE USE /:id ---
+// --- RUTA /search ---
 router.get('/search', async (req, res) => {
     const queryTerm = req.query.q || '';
     const temaFiltro = req.query.tema || null;
     const limit = parseInt(req.query.limit) || 20;
     const offset = parseInt(req.query.offset) || 0;
     
-    const client = await pool.connect().then(() => console.log('✅ Conectado a PostgreSQL'))
-  .catch(err => console.error('❌ Error detallado al conectar a PostgreSQL:', err.message));
+    let client;
+    try {
+        client = await pool.connect();
+    } catch (connErr) {
+        console.error('❌ Error crítico al conectar con PostgreSQL:', connErr.message);
+        return res.status(500).json({ error: 'Error de conexión con la base de datos', detalle: connErr.message });
+    }
+
     try {
         let condiciones = [];
         let params = [];
         let paramIndex = 1;
 
-        // Condición para el texto de búsqueda
         if (queryTerm) {
             condiciones.push(`(p.titulo ILIKE $${paramIndex} OR v.contenido ILIKE $${paramIndex})`);
             params.push(`%${queryTerm}%`);
             paramIndex++;
         }
 
-       // Condición para el filtro por tema clave (compatible con columnas jsonb)
         if (temaFiltro) {
             condiciones.push(`EXISTS (
                 SELECT 1 
@@ -73,7 +59,6 @@ router.get('/search', async (req, res) => {
 
         const whereClause = condiciones.length > 0 ? `WHERE ${condiciones.join(' AND ')}` : '';
 
-        // 1. Obtener el total de elementos
         const countQuery = `
             SELECT COUNT(DISTINCT p.id) as total
             FROM public.poemas p
@@ -85,7 +70,6 @@ router.get('/search', async (req, res) => {
         const countResult = await client.query(countQuery, params);
         const totalItems = parseInt(countResult.rows[0].total, 10);
 
-        // 2. Obtener los datos completos
         const dataQuery = `
             SELECT DISTINCT 
                 p.id AS poema_id, 
@@ -121,27 +105,30 @@ router.get('/search', async (req, res) => {
         console.error('🔥 Error en la búsqueda:', err.message);
         res.status(500).json({ error: 'Error al realizar la búsqueda', detalle: err.message });
     } finally {
-        client.release();
+        if (client) client.release();
     }
 });
 
+// --- RUTA / ---
 router.get('/', async (req, res) => {
-  const client = await pool.connect();
-  try {
-    const result = await client.query(
-      `SELECT id, titulo, fecha_creacion
-       FROM poemas
-       ORDER BY fecha_creacion DESC`
-    );
-    res.json(result.rows);
-  } catch (err) {
-    console.error('Error al obtener poemas:', err);
-    res.status(500).json({ error: 'Error al obtener poemas' });
-  } finally {
-    client.release();
-  }
+    let client;
+    try {
+        client = await pool.connect();
+        const result = await client.query(
+            `SELECT id, titulo, fecha_creacion
+             FROM poemas
+             ORDER BY fecha_creacion DESC`
+        );
+        res.json(result.rows);
+    } catch (err) {
+        console.error('Error al obtener poemas:', err);
+        res.status(500).json({ error: 'Error al obtener poemas' });
+    } finally {
+        if (client) client.release();
+    }
 });
 
+// --- RUTA /:id/info ---
 router.get('/:id/info', async (req, res) => {
     const poemaId = parseInt(req.params.id, 10);
 
@@ -149,7 +136,9 @@ router.get('/:id/info', async (req, res) => {
         return res.status(400).json({ error: 'ID de poema inválido' });
     }
 
+    let client;
     try {
+        client = await pool.connect();
         const query = `
             SELECT 
                 p.titulo AS titulo_poema, 
@@ -159,7 +148,7 @@ router.get('/:id/info', async (req, res) => {
             WHERE p.id = $1;
         `;
         
-        const result = await pool.query(query, [poemaId]);
+        const result = await client.query(query, [poemaId]);
 
         if (result.rows.length === 0) {
             return res.status(404).json({ error: 'Poema no encontrado' });
@@ -170,14 +159,18 @@ router.get('/:id/info', async (req, res) => {
     } catch (err) {
         console.error('🔥 Error al obtener info del poema:', err.message);
         res.status(500).json({ error: 'Error interno', detalle: err.message });
+    } finally {
+        if (client) client.release();
     }
 });
 
+// --- RUTA /:id ---
 router.get('/:id', async (req, res) => {
     const poemaId = req.params.id;
-    const client = await pool.connect();
+    let client;
 
     try {
+        client = await pool.connect();
         const poemaResult = await client.query(
             'SELECT titulo, transgresion, eco, katarsis, temas_clave, forma_metrica FROM poemas WHERE id = $1', 
             [poemaId]
@@ -254,26 +247,32 @@ router.get('/:id', async (req, res) => {
         console.error('🔥 ERROR CRÍTICO:', err.message);
         res.status(500).json({ error: 'Error interno', detalle: err.message });
     } finally {
-        client.release();
+        if (client) client.release();
     }
 });
 
-
+// --- RUTA /:id/autor ---
 router.get('/:id/autor', async (req, res) => {
   const poemaId = req.params.id;
+  let client;
   try {
-    const result = await pool.query(
-      `SELECT a.id, a.nombre, a.nacionalidad_id , a.imagen_url
+    client = await pool.connect();
+    const result = await client.query(
+      `SELECT a.id, a.nombre, a.nacionalidad_id, a.imagen_url
        FROM autores a JOIN poemas p ON p.autor_id = a.id WHERE p.id = $1`,
       [poemaId]
     );
     if (result.rows.length === 0) return res.status(404).json({ error: 'Autor no encontrado' });
     res.json(result.rows[0]);
   } catch (err) {
+    console.error('Error al obtener autor:', err.message);
     res.status(500).json({ error: 'Error interno' });
+  } finally {
+    if (client) client.release();
   }
 });
 
+// --- RUTA /:id/relacionados ---
 router.get('/:id/relacionados', async (req, res) => {
     const poemaId = parseInt(req.params.id, 10);
     
@@ -281,9 +280,14 @@ router.get('/:id/relacionados', async (req, res) => {
         return res.status(400).json({ error: 'ID de poema inválido' });
     }
 
-    const client = await pool.connect()
-    .then(() => console.log('✅ Conectado a PostgreSQL'))
-    .catch(err => console.error('❌ Error detallado al conectar a PostgreSQL:', err.message));
+    let client;
+    try {
+        client = await pool.connect();
+    } catch (connErr) {
+        console.error('❌ Error crítico al conectar con PostgreSQL:', connErr.message);
+        return res.status(500).json({ error: 'Error de conexión con la base de datos', detalle: connErr.message });
+    }
+
     try {
         const actualRes = await client.query('SELECT eco, transgresion, katarsis FROM public.poemas WHERE id = $1', [poemaId]);
         if (actualRes.rows.length === 0) {
@@ -316,21 +320,30 @@ router.get('/:id/relacionados', async (req, res) => {
         console.error('🔥 Error en relacionados:', err.message);
         res.status(500).json({ error: 'Error interno', detalle: err.message });
     } finally {
-        client.release();
+        if (client) client.release();
     }
 });
 
+// --- RUTA /cuenta/total ---
 router.get('/cuenta/total', async (req, res) => {
+  let client;
   try {
-    const result = await pool.query('SELECT COUNT(*) FROM poemas');
+    client = await pool.connect();
+    const result = await client.query('SELECT COUNT(*) FROM poemas');
     res.json({ total: parseInt(result.rows[0].count, 10) });
   } catch (err) {
+    console.error('Error al contar poemas:', err.message);
     res.status(500).json({ error: 'Error' });
+  } finally {
+    if (client) client.release();
   }
 });
 
+// --- RUTA /top/analisis ---
 router.get('/top/analisis', async (req, res) => {
+  let client;
   try {
+    client = await pool.connect();
     const query = `
       SELECT p.id AS poema_id, p.titulo, a.nombre AS autor, a.imagen_url,
              p.transgresion, p.eco, p.katarsis, v.contenido AS primer_verso
@@ -340,16 +353,22 @@ router.get('/top/analisis', async (req, res) => {
       JOIN public.versos v ON e.id = v.estrofa_id AND v.numero = 1
       ORDER BY RANDOM()
     `;
-    const result = await pool.query(query);
+    const result = await client.query(query);
     res.json(result.rows);
   } catch (err) {
+    console.error('Error en top análisis:', err.message);
     res.status(500).json({ error: 'Error' });
+  } finally {
+    if (client) client.release();
   }
 });
 
+// --- RUTA /:id/etimologia ---
 router.get('/:id/etimologia', async (req, res) => {
   const poemaId = req.params.id;
+  let client;
   try {
+    client = await pool.connect();
     const query = `
       SELECT DISTINCT p.original as palabra, COALESCE(d.rae, vr.datos_rae) as rae_data
       FROM palabras p
@@ -360,7 +379,7 @@ router.get('/:id/etimologia', async (req, res) => {
       JOIN estrofas e ON v.estrofa_id = e.id
       WHERE e.poema_id = $1`;
 
-    const { rows } = await pool.query(query, [poemaId]);
+    const { rows } = await client.query(query, [poemaId]);
     const origenFrecuencia = {};
     const detallada = rows.map(row => {
       const etimologiaRaw = row.rae_data?.meanings?.[0]?.origin?.raw || null;
@@ -372,45 +391,42 @@ router.get('/:id/etimologia', async (req, res) => {
     });
     res.json({ detallada, resumen_general: origenFrecuencia });
   } catch (err) {
+    console.error('Error en etimología:', err.message);
     res.status(500).json({ error: 'Error' });
+  } finally {
+    if (client) client.release();
   }
 });
 
-// RUTA /evaluar: Sin tocar base de datos, evaluando y devolviendo los 3 valores en pantalla
+// --- RUTA /:id/evaluar ---
 router.get('/:id/evaluar', async (req, res) => {
     const poemaId = req.params.id;
-    const client = await pool.connect();
+    let client;
 
     try {
-        // 1. Obtener el título del poema
+        client = await pool.connect();
         const poemaResult = await client.query('SELECT titulo FROM public.poemas WHERE id = $1', [poemaId]);
         if (poemaResult.rows.length === 0) {
             return res.status(404).json({ error: 'Poema no encontrado' });
         }
         const tituloPoema = poemaResult.rows[0].titulo;
 
-        // 2. Obtener las estrofas del poema
         const estrofasResult = await client.query('SELECT id FROM public.estrofas WHERE poema_id = $1 ORDER BY numero', [poemaId]);
         
         let estrofasFormateadas = [];
 
-        // Incluimos el título como parte del texto a evaluar si tu API de Python lo procesa,
-        // o construimos la estructura de versos por estrofa.
         for (const estrofaRow of estrofasResult.rows) {
             const versosResult = await client.query('SELECT contenido FROM public.versos WHERE estrofa_id = $1 ORDER BY numero', [estrofaRow.id]);
             
             let versosDeEstrofa = [];
             for (const versoRow of versosResult.rows) {
                 const textoVerso = versoRow.contenido || "";
-                // Si guardas las palabras separadas, ajusta esto. 
-                // Si guardas la frase completa del verso, la separamos en palabras por espacios:
                 const palabrasVerso = textoVerso.trim().split(/\s+/);
                 versosDeEstrofa.push(palabrasVerso);
             }
             estrofasFormateadas.push({ versos: versosDeEstrofa });
         }
 
-        // 3. Hacer la llamada HTTP POST a tu API de Python en el puerto 8000
         const responsePython = await fetch('http://127.0.0.1:8000/predecir-estrofas', {
             method: 'POST',
             headers: {
@@ -428,7 +444,6 @@ router.get('/:id/evaluar', async (req, res) => {
         const dataPython = await responsePython.json();
         const { katarsis, eco, transgresion } = dataPython.prediccion_regresion;
 
-        // 4. Devolver la respuesta final al cliente
         res.json({
             success: true,
             poema_id: poemaId,
@@ -445,22 +460,24 @@ router.get('/:id/evaluar', async (req, res) => {
         console.error('🔥 Error al evaluar el poema con la API:', err.message);
         res.status(500).json({ error: 'Error interno al evaluar el poema', detalle: err.message });
     } finally {
-        client.release();
+        if (client) client.release();
     }
 });
 
+// --- RUTA /:id/metricas ---
 router.post('/:id/metricas', async (req, res) => {
   const poemaId = req.params.id;
   const { userId, eco, transgresion, katarsis } = req.body;
 
-  // 🔍 PASO 1: Revisa qué llega exactamente en la consola de Node.js
   console.log("📥 Datos recibidos en backend:", { poemaId, userId, eco, transgresion, katarsis });
 
   if (!userId) {
     return res.status(401).json({ error: 'Usuario no autenticado o ID no proporcionado' });
   }
 
+  let client;
   try {
+    client = await pool.connect();
     const query = `
       INSERT INTO poema_usuario_metricas (user_id, poema_id, eco, transgresion, katarsis, updated_at)
       VALUES ($1, $2, $3, $4, $5, NOW())
@@ -474,9 +491,8 @@ router.post('/:id/metricas', async (req, res) => {
     `;
 
     const values = [userId, poemaId, eco, transgresion, katarsis];
-    const resultado = await pool.query(query, values);
+    const resultado = await client.query(query, values);
 
-    // 🔍 PASO 2: Revisa si la base de datos devolvió la fila insertada
     console.log("💾 Fila guardada en BD:", resultado.rows[0]);
 
     res.status(200).json({
@@ -487,8 +503,9 @@ router.post('/:id/metricas', async (req, res) => {
   } catch (error) {
     console.error('🔥 Error SQL al guardar métricas:', error);
     res.status(500).json({ error: 'Error interno del servidor al guardar las métricas' });
+  } finally {
+    if (client) client.release();
   }
 });
-
 
 module.exports = router;

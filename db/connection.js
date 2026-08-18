@@ -11,7 +11,7 @@ const pool = new Pool({
   host: process.env.HOSTDATABASE,       // servidor (localhost si es local)
   database: process.env.DATABASE,      // nombre de tu base de datos
   password: process.env.PASSDATABASE, // contraseña del usuario
-  port: process.env.PORTDATABASE/*,        // puerto por defecto
+  port: process.env.PORTDATABASE,        // puerto por defecto
   ssl: isProduction ? { rejectUnauthorized: false } : false            // puerto por defecto*/
 });
 
