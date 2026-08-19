@@ -24,7 +24,6 @@ function clasificarEtimologia(rawText) {
 // --- RUTA /search ---
 router.get('/search', async (req, res) => {
     const queryTerm = req.query.q || '';
-    // Recibimos los temas como string separado por comas (ej: "Amor,Tiempo") o array
     const temasParam = req.query.temas || '';
     const temasFiltro = temasParam ? temasParam.split(',').filter(Boolean) : [];
     
@@ -45,18 +44,33 @@ router.get('/search', async (req, res) => {
         let paramIndex = 1;
 
         if (queryTerm) {
-            condiciones.push(`(p.titulo ILIKE $${paramIndex} OR v.contenido ILIKE $${paramIndex})`);
-            params.push(`%${queryTerm}%`);
-            paramIndex++;
+            // Limpiamos espacios y separamos el texto en palabras individuales
+            const palabras = queryTerm.trim().replace(/\s+/g, ' ').split(' ');
+            
+            let subCondicionesQuery = [];
+
+            // Exigimos que CADA palabra aparezca obligatoriamente en el título O en los versos
+            palabras.forEach((palabra) => {
+                subCondicionesQuery.push(`(
+                    LOWER(public.unaccent(CAST(p.titulo AS TEXT))) ILIKE LOWER(public.unaccent(CAST($${paramIndex} AS TEXT))) 
+                    OR 
+                    LOWER(public.unaccent(CAST(v.contenido AS TEXT))) ILIKE LOWER(public.unaccent(CAST($${paramIndex} AS TEXT)))
+                )`);
+                params.push(`%${palabra}%`);
+                paramIndex++;
+            });
+
+            // Unimos las palabras con AND (todas tienen que estar presentes)
+            condiciones.push(`(${subCondicionesQuery.join(' AND ')})`);
         }
 
-        // Si hay múltiples temas, exigimos que el JSONB contenga cada uno de ellos
+        // Si hay múltiples temas
         if (temasFiltro.length > 0) {
             temasFiltro.forEach((tema) => {
                 condiciones.push(`EXISTS (
                     SELECT 1 
                     FROM jsonb_array_elements_text(p.temas_clave) AS tema_item 
-                    WHERE tema_item ILIKE $${paramIndex}
+                    WHERE LOWER(public.unaccent(CAST(tema_item AS TEXT))) ILIKE LOWER(public.unaccent(CAST($${paramIndex} AS TEXT)))
                 )`);
                 params.push(`%${tema.trim()}%`);
                 paramIndex++;
