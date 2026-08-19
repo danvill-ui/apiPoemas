@@ -44,23 +44,18 @@ router.get('/search', async (req, res) => {
         let paramIndex = 1;
 
         if (queryTerm) {
-            // Limpiamos espacios y separamos el texto en palabras individuales
             const palabras = queryTerm.trim().replace(/\s+/g, ' ').split(' ');
-            
             let subCondicionesQuery = [];
 
-            // Exigimos que CADA palabra aparezca obligatoriamente dentro del texto de búsqueda del poema
             palabras.forEach((palabra) => {
                 subCondicionesQuery.push(`LOWER(public.unaccent(CAST(p.texto_busqueda AS TEXT))) ILIKE LOWER(public.unaccent(CAST($${paramIndex} AS TEXT)))`);
                 params.push(`%${palabra}%`);
                 paramIndex++;
             });
 
-            // Unimos las palabras con AND (todas tienen que estar presentes)
             condiciones.push(`(${subCondicionesQuery.join(' AND ')})`);
         }
 
-        // Si hay múltiples temas
         if (temasFiltro.length > 0) {
             temasFiltro.forEach((tema) => {
                 condiciones.push(`EXISTS (
@@ -75,7 +70,6 @@ router.get('/search', async (req, res) => {
 
         const whereClause = condiciones.length > 0 ? `WHERE ${condiciones.join(' AND ')}` : '';
 
-        // 💡 COUNT ultrarrápido sin joins innecesarios
         const countQuery = `
             SELECT COUNT(p.id) as total
             FROM public.poemas p
@@ -84,7 +78,7 @@ router.get('/search', async (req, res) => {
         const countResult = await client.query(countQuery, params);
         const totalItems = parseInt(countResult.rows[0].total, 10);
 
-        // 💡 DATA QUERY limpia y optimizada (solo hacemos join con autores)
+        // 💡 DATA QUERY con orden combinado: 1º Media más alta (DESC), 2º Fecha de fallecimiento más antigua (ASC)
         const dataQuery = `
             SELECT 
                 p.id AS poema_id, 
@@ -100,7 +94,9 @@ router.get('/search', async (req, res) => {
             FROM public.poemas p
             LEFT JOIN public.autores a ON p.autor_id = a.id
             ${whereClause}
-            ORDER BY p.fecha_creacion DESC
+            ORDER BY 
+                ((COALESCE(p.eco, 0) + COALESCE(p.transgresion, 0) + COALESCE(p.katarsis, 0)) / 3.0) DESC,
+                a.fecha_fallecimiento ASC
             LIMIT $${paramIndex} OFFSET $${paramIndex + 1};
         `;
         
