@@ -24,7 +24,10 @@ function clasificarEtimologia(rawText) {
 // --- RUTA /search ---
 router.get('/search', async (req, res) => {
     const queryTerm = req.query.q || '';
-    const temaFiltro = req.query.tema || null;
+    // Recibimos los temas como string separado por comas (ej: "Amor,Tiempo") o array
+    const temasParam = req.query.temas || '';
+    const temasFiltro = temasParam ? temasParam.split(',').filter(Boolean) : [];
+    
     const limit = parseInt(req.query.limit) || 20;
     const offset = parseInt(req.query.offset) || 0;
     
@@ -47,14 +50,17 @@ router.get('/search', async (req, res) => {
             paramIndex++;
         }
 
-        if (temaFiltro) {
-            condiciones.push(`EXISTS (
-                SELECT 1 
-                FROM jsonb_array_elements_text(p.temas_clave) AS tema_item 
-                WHERE tema_item ILIKE $${paramIndex}
-            )`);
-            params.push(`%${temaFiltro}%`);
-            paramIndex++;
+        // Si hay múltiples temas, exigimos que el JSONB contenga cada uno de ellos
+        if (temasFiltro.length > 0) {
+            temasFiltro.forEach((tema) => {
+                condiciones.push(`EXISTS (
+                    SELECT 1 
+                    FROM jsonb_array_elements_text(p.temas_clave) AS tema_item 
+                    WHERE tema_item ILIKE $${paramIndex}
+                )`);
+                params.push(`%${tema.trim()}%`);
+                paramIndex++;
+            });
         }
 
         const whereClause = condiciones.length > 0 ? `WHERE ${condiciones.join(' AND ')}` : '';
