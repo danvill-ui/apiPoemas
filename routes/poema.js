@@ -49,13 +49,9 @@ router.get('/search', async (req, res) => {
             
             let subCondicionesQuery = [];
 
-            // Exigimos que CADA palabra aparezca obligatoriamente en el título O en los versos
+            // Exigimos que CADA palabra aparezca obligatoriamente dentro del texto de búsqueda del poema
             palabras.forEach((palabra) => {
-                subCondicionesQuery.push(`(
-                    LOWER(public.unaccent(CAST(p.titulo AS TEXT))) ILIKE LOWER(public.unaccent(CAST($${paramIndex} AS TEXT))) 
-                    OR 
-                    LOWER(public.unaccent(CAST(v.contenido AS TEXT))) ILIKE LOWER(public.unaccent(CAST($${paramIndex} AS TEXT)))
-                )`);
+                subCondicionesQuery.push(`LOWER(public.unaccent(CAST(p.texto_busqueda AS TEXT))) ILIKE LOWER(public.unaccent(CAST($${paramIndex} AS TEXT)))`);
                 params.push(`%${palabra}%`);
                 paramIndex++;
             });
@@ -79,19 +75,18 @@ router.get('/search', async (req, res) => {
 
         const whereClause = condiciones.length > 0 ? `WHERE ${condiciones.join(' AND ')}` : '';
 
+        // 💡 COUNT ultrarrápido sin joins innecesarios
         const countQuery = `
-            SELECT COUNT(DISTINCT p.id) as total
+            SELECT COUNT(p.id) as total
             FROM public.poemas p
-            LEFT JOIN public.autores a ON p.autor_id = a.id
-            LEFT JOIN public.estrofas e ON p.id = e.poema_id
-            LEFT JOIN public.versos v ON e.id = v.estrofa_id
             ${whereClause};
         `;
         const countResult = await client.query(countQuery, params);
         const totalItems = parseInt(countResult.rows[0].total, 10);
 
+        // 💡 DATA QUERY limpia y optimizada (solo hacemos join con autores)
         const dataQuery = `
-            SELECT DISTINCT 
+            SELECT 
                 p.id AS poema_id, 
                 p.titulo AS titulo_poema, 
                 p.fecha_creacion, 
@@ -104,8 +99,6 @@ router.get('/search', async (req, res) => {
                 p.katarsis
             FROM public.poemas p
             LEFT JOIN public.autores a ON p.autor_id = a.id
-            LEFT JOIN public.estrofas e ON p.id = e.poema_id
-            LEFT JOIN public.versos v ON e.id = v.estrofa_id
             ${whereClause}
             ORDER BY p.fecha_creacion DESC
             LIMIT $${paramIndex} OFFSET $${paramIndex + 1};
@@ -185,86 +178,55 @@ router.get('/:id/info', async (req, res) => {
 });
 
 // --- RUTA /:id ---
+// --- RUTA /:id (Optimizada para mostrar versos completos en la web) ---
 router.get('/:id', async (req, res) => {
     const poemaId = req.params.id;
     let client;
 
     try {
         client = await pool.connect();
+        
+        // 1. Obtenemos la información general del poema
         const poemaResult = await client.query(
-            'SELECT titulo, transgresion, eco, katarsis, temas_clave, forma_metrica FROM poemas WHERE id = $1', 
+            'SELECT id, titulo, transgresion, eco, katarsis, temas_clave, forma_metrica FROM poemas WHERE id = $1', 
             [poemaId]
         );
-        if (poemaResult.rows.length === 0) return res.status(404).json({ error: 'Poema no encontrado' });
+        if (poemaResult.rows.length === 0) {
+            return res.status(404).json({ error: 'Poema no encontrado' });
+        }
 
+        // 2. Obtenemos las estrofas del poema ordenadas
         const estrofasResult = await client.query(
-            'SELECT id, numero, COALESCE(contenido, \'\') as contenido FROM estrofas WHERE poema_id = $1 ORDER BY numero',
+            'SELECT id, numero FROM estrofas WHERE poema_id = $1 ORDER BY numero',
             [poemaId]
         );
 
-        const palabrasSet = new Set();
-        const estrofasCrudas = [];
+        let estrofasFormateadas = [];
 
+        // 3. Recorremos cada estrofa para obtener sus versos directamente con su texto completo
         for (const estrofaRow of estrofasResult.rows) {
             const versosResult = await client.query(
                 'SELECT id, numero, COALESCE(contenido, \'\') as contenido FROM versos WHERE estrofa_id = $1 ORDER BY numero',
                 [estrofaRow.id]
             );
 
-            const versosTemp = [];
-            for (const versoRow of versosResult.rows) {
-                const textoVerso = versoRow.contenido || "";
-                const tokensReales = [];
-                const regex = /[a-zA-ZáéíóúÁÉÍÓÚñÑüÜ0-9]+|[.,;:?¿!¡()]/g;
-                let match;
-
-                while ((match = regex.exec(textoVerso)) !== null) {
-                    const token = match[0];
-                    tokensReales.push(token);
-                    if (!/^[.,;?¿!¡()]$/.test(token)) {
-                        palabrasSet.add(token.toLowerCase());
-                    }
-                }
-
-                versosTemp.push({ numero: versoRow.numero, tokens: tokensReales });
-            }
-            estrofasCrudas.push({ numero: estrofaRow.numero, versos: versosTemp });
+            estrofasFormateadas.push({
+                numero: estrofaRow.numero,
+                versos: versosResult.rows.map(verso => ({
+                    numero: verso.numero,
+                    contenido: verso.contenido // 💡 Aquí va el verso entero de corrido
+                }))
+            });
         }
 
-        const palabrasArray = Array.from(palabrasSet);
-        const diccionarioMap = new Map();
-
-        if (palabrasArray.length > 0) {
-            const dicRes = await client.query(
-                'SELECT texto, rae FROM diccionario_palabras WHERE LOWER(texto) = ANY($1::text[])',
-                [palabrasArray]
-            );
-            for (const row of dicRes.rows) {
-                if (row.texto) {
-                    diccionarioMap.set(row.texto.toLowerCase(), row.rae);
-                }
-            }
-        }
-
-        const estrofas = estrofasCrudas.map(estrofa => ({
-            numero: estrofa.numero,
-            versos: estrofa.versos.map(verso => ({
-                numero: verso.numero,
-                palabras: verso.tokens.map(token => {
-                    const esSigno = /^[.,;?¿!¡()]$/.test(token);
-                    let definicionRae = null;
-                    if (!esSigno) {
-                        definicionRae = diccionarioMap.get(token.toLowerCase()) || "Definición no registrada.";
-                    }
-                    return { original: token, tipo: esSigno ? 'signo' : 'palabra', definicion: definicionRae };
-                })
-            }))
-        }));
-
-        res.json({ poema: poemaResult.rows[0], estrofas });
+        // 4. Devolvemos el JSON limpio y directo para el frontend
+        res.json({ 
+            poema: poemaResult.rows[0], 
+            estrofas: estrofasFormateadas 
+        });
 
     } catch (err) {
-        console.error('🔥 ERROR CRÍTICO:', err.message);
+        console.error('🔥 ERROR al obtener el poema:', err.message);
         res.status(500).json({ error: 'Error interno', detalle: err.message });
     } finally {
         if (client) client.release();
@@ -344,6 +306,97 @@ router.get('/:id/relacionados', async (req, res) => {
     }
 });
 
+// --- RUTA /:id/entrenamiento (Estructura detallada para el modelo) ---
+router.get('/:id/entrenamiento', async (req, res) => {
+    const poemaId = req.params.id;
+    let client;
+
+    try {
+        client = await pool.connect();
+        
+        const poemaResult = await client.query(
+            'SELECT id, titulo, transgresion, eco, katarsis, temas_clave, forma_metrica FROM poemas WHERE id = $1', 
+            [poemaId]
+        );
+        if (poemaResult.rows.length === 0) return res.status(404).json({ error: 'Poema no encontrado' });
+
+        const estrofasResult = await client.query(
+            'SELECT id, numero FROM estrofas WHERE poema_id = $1 ORDER BY numero',
+            [poemaId]
+        );
+
+        const palabrasSet = new Set();
+        const estrofasCrudas = [];
+
+        for (const estrofaRow of estrofasResult.rows) {
+            const versosResult = await client.query(
+                'SELECT id, numero, COALESCE(contenido, \'\') as contenido FROM versos WHERE estrofa_id = $1 ORDER BY numero',
+                [estrofaRow.id]
+            );
+
+            const versosTemp = [];
+            for (const versoRow of versosResult.rows) {
+                const textoVerso = versoRow.contenido || "";
+                const tokensReales = [];
+                const regex = /[a-zA-ZáéíóúÁÉÍÓÚñÑüÜ0-9]+|[.,;:?¿!¡()]/g;
+                let match;
+
+                while ((match = regex.exec(textoVerso)) !== null) {
+                    const token = match[0];
+                    tokensReales.push(token);
+                    if (!/^[.,;?¿!¡()]$/.test(token)) {
+                        palabrasSet.add(token.toLowerCase());
+                    }
+                }
+
+                versosTemp.push({ numero: versoRow.numero, tokens: tokensReales });
+            }
+            estrofasCrudas.push({ numero: estrofaRow.numero, versos: versosTemp });
+        }
+
+        const palabrasArray = Array.from(palabrasSet);
+        const diccionarioMap = new Map();
+
+        if (palabrasArray.length > 0) {
+            const dicRes = await client.query(
+                'SELECT texto, rae FROM diccionario_palabras WHERE LOWER(texto) = ANY($1::text[])',
+                [palabrasArray]
+            );
+            for (const row of dicRes.rows) {
+                if (row.texto) {
+                    diccionarioMap.set(row.texto.toLowerCase(), row.rae);
+                }
+            }
+        }
+
+        const estrofasEstructuradas = estrofasCrudas.map(estrofa => ({
+            numero: estrofa.numero,
+            versos: estrofa.versos.map(verso => ({
+                numero: verso.numero,
+                palabras: verso.tokens.map(token => {
+                    const esSigno = /^[.,;?¿!¡()]$/.test(token);
+                    let definicionRae = null;
+                    if (!esSigno) {
+                        definicionRae = diccionarioMap.get(token.toLowerCase()) || "Definición no registrada.";
+                    }
+                    return { original: token, tipo: esSigno ? 'signo' : 'palabra', definicion: definicionRae };
+                })
+            }))
+        }));
+
+        // Devolvemos la estructura completa lista para el pipeline de entrenamiento
+        res.json({ 
+            poema: poemaResult.rows[0], 
+            estrofas_tokens: estrofasEstructuradas 
+        });
+
+    } catch (err) {
+        console.error('🔥 ERROR al generar datos de entrenamiento:', err.message);
+        res.status(500).json({ error: 'Error interno', detalle: err.message });
+    } finally {
+        if (client) client.release();
+    }
+});
 // --- RUTA /cuenta/total ---
 router.get('/cuenta/total', async (req, res) => {
   let client;
