@@ -512,15 +512,18 @@ router.get('/:id/evaluar', async (req, res) => {
 
         const dataPython = await responsePython.json();
         const { katarsis, eco, transgresion } = dataPython.prediccion_regresion;
-
+        const normalizar = (valor) => {
+            if (typeof valor !== 'number' || Number.isNaN(valor)) return 0;
+            return Math.min(100, Math.max(0, Math.round(valor * 10)));
+        };
         res.json({
             success: true,
             poema_id: poemaId,
             titulo: tituloPoema,
             metricas_motor: {
-                katarsis,
-                eco,
-                transgresion
+                katarsis:normalizar(katarsis),
+                eco:normalizar(eco),
+                transgresion:normalizar(transgresion)
             },
             texto_analizado: dataPython.texto_reconstruido
         });
