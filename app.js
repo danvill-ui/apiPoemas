@@ -18,6 +18,7 @@ const autorRoute = require('./routes/poeta');
 const palabraRoute = require('./routes/palabra');
 const versoRoute = require('./routes/verso');
 const estrofaRoute = require('./routes/estrofa');
+const sitemapsRoute = require('./routes/sitemaps');
 
 
 // 2. Middleware para leer JSON (debe ir después de CORS)
@@ -35,6 +36,7 @@ app.use('/poeta', autorRoute);
 app.use('/palabra', palabraRoute);
 app.use('/verso', versoRoute);
 app.use('/estrofa', estrofaRoute);
+app.use('/sitemap', sitemapsRoute);
 
 // 5. Manejo de errores 404 (opcional pero recomendado)
 app.use((req, res, next) => {
