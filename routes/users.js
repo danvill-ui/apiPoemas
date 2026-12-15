@@ -97,5 +97,72 @@ router.post('/register', async (req, res) => {
     res.status(500).send('Error al registrar usuario');
   }
 });
+// Login o Registro automático con Google
+router.post('/google-login', async (req, res) => {
+  const { email, name } = req.body;
+
+  if (!email) {
+    return res.status(400).json({ error: 'Email requerido' });
+  }
+
+  try {
+    // 1. Buscamos si el usuario ya existe por su email (y traemos su autor si tiene)
+    const selectQuery = `
+      SELECT 
+        u.id AS user_id, 
+        u.nombre AS user_nombre, 
+        u.email, 
+        a.id AS autor_id, 
+        a.nombre AS autor_nombre,
+        a.biografia
+      FROM usuarios u
+      LEFT JOIN autores a ON a.usuario_id = u.id
+      WHERE u.email = $1
+    `;
+    const existingUser = await pool.query(selectQuery, [email]);
+
+    // 2. Si ya existe, devolvemos exactamente el mismo formato que /login
+    if (existingUser.rows.length > 0) {
+      const row = existingUser.rows[0];
+      return res.json({
+        id: row.user_id,
+        name: row.user_nombre,
+        email: row.email,
+        autor: row.autor_id ? {
+          id: row.autor_id,
+          nombre: row.autor_nombre,
+          biografia: row.biografia
+        } : null
+      });
+    }
+
+    // 3. Si NO existe, lo creamos en la tabla usuarios y devolvemos su nuevo ID
+    // (Usamos un string aleatorio o null en password por si la columna tiene restricción NOT NULL)
+    const dummyPassword = `google_oauth_${Date.now()}`;
+    const insertQuery = `
+      INSERT INTO usuarios (nombre, email, password) 
+      VALUES ($1, $2, $3) 
+      RETURNING id, nombre, email
+    `;
+    const newUserResult = await pool.query(insertQuery, [
+      name || email.split('@')[0],
+      email,
+      dummyPassword
+    ]);
+
+    const newUser = newUserResult.rows[0];
+
+    return res.status(201).json({
+      id: newUser.id,
+      name: newUser.nombre,
+      email: newUser.email,
+      autor: null // Al ser nuevo, aún no tiene perfil de autor vinculado
+    });
+
+  } catch (err) {
+    console.error('Error en /google-login:', err);
+    res.status(500).json({ error: 'Error interno al sincronizar con Google' });
+  }
+});
 
 module.exports = router;

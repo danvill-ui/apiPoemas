@@ -51,7 +51,7 @@ router.get('/cuenta/total', async (req, res) => {
   }
 });
 
-// Obtener autores destacados
+// Obtener autores destacados aleatorios con al menos 10 poemas y con imagen válida
 router.get('/top/destacados', async (req, res) => {
   try {
     const query = `
@@ -63,9 +63,13 @@ router.get('/top/destacados', async (req, res) => {
         COUNT(p.id) AS cantidad_poemas
       FROM autores a
       JOIN poemas p ON a.id = p.autor_id
-      WHERE a.imagen_url IS NOT NULL AND a.imagen_url <> '' AND a.fecha_fallecimiento < '1976-01-01' AND a.nombre ~* '(^|\\s)d'
+      WHERE a.imagen_url IS NOT NULL
+        AND BTRIM(a.imagen_url) <> ''
+        AND a.fecha_fallecimiento < '2000-01-01'
+        AND a.nombre ~* '(^|\\s)d'
       GROUP BY a.id, a.nombre, a.imagen_url, a.biografia
-      ORDER BY cantidad_poemas DESC
+      HAVING COUNT(p.id) >= 10
+      ORDER BY RANDOM()
       LIMIT 4;
     `;
     const result = await pool.query(query);

@@ -1,7 +1,7 @@
 const express = require('express');
 const path = require('path');
 const router = express.Router();
-const pool = require('../db/connection'); 
+const pool = require('../db/connection');
 
 // Variable global para mantener el modelo cargado en memoria
 let orfeoPipeline = null;
@@ -26,10 +26,10 @@ router.get('/search', async (req, res) => {
     const queryTerm = req.query.q || '';
     const temasParam = req.query.temas || '';
     const temasFiltro = temasParam ? temasParam.split(',').filter(Boolean) : [];
-    
+
     const limit = parseInt(req.query.limit) || 20;
     const offset = parseInt(req.query.offset) || 0;
-    
+
     let client;
     try {
         client = await pool.connect();
@@ -59,8 +59,8 @@ router.get('/search', async (req, res) => {
         if (temasFiltro.length > 0) {
             temasFiltro.forEach((tema) => {
                 condiciones.push(`EXISTS (
-                    SELECT 1 
-                    FROM jsonb_array_elements_text(p.temas_clave) AS tema_item 
+                    SELECT 1
+                    FROM jsonb_array_elements_text(p.temas_clave) AS tema_item
                     WHERE LOWER(public.unaccent(CAST(tema_item AS TEXT))) ILIKE LOWER(public.unaccent(CAST($${paramIndex} AS TEXT)))
                 )`);
                 params.push(`%${tema.trim()}%`);
@@ -80,26 +80,26 @@ router.get('/search', async (req, res) => {
 
         // 💡 DATA QUERY con orden combinado: 1º Media más alta (DESC), 2º Fecha de fallecimiento más antigua (ASC)
         const dataQuery = `
-            SELECT 
-                p.id AS poema_id, 
-                p.titulo AS titulo_poema, 
-                p.fecha_creacion, 
+            SELECT
+                p.id AS poema_id,
+                p.titulo AS titulo_poema,
+                p.fecha_creacion,
                 a.nombre AS autor_nombre,
                 a.imagen_url AS autor_imagen,
                 '/poema/' || p.id AS enlace_poema,
                 p.temas_clave,
-                p.eco, 
-                p.transgresion, 
+                p.eco,
+                p.transgresion,
                 p.katarsis
             FROM public.poemas p
             LEFT JOIN public.autores a ON p.autor_id = a.id
             ${whereClause}
-            ORDER BY 
+            ORDER BY
                 ((COALESCE(p.eco, 0) + COALESCE(p.transgresion, 0) + COALESCE(p.katarsis, 0)) / 3.0) DESC,
                 a.fecha_fallecimiento ASC
             LIMIT $${paramIndex} OFFSET $${paramIndex + 1};
         `;
-        
+
         const queryParams = [...params, limit, offset];
         const result = await client.query(dataQuery, queryParams);
 
@@ -149,14 +149,14 @@ router.get('/:id/info', async (req, res) => {
     try {
         client = await pool.connect();
         const query = `
-            SELECT 
-                p.titulo AS titulo_poema, 
+            SELECT
+                p.titulo AS titulo_poema,
                 a.nombre AS autor_nombre
             FROM public.poemas p
             LEFT JOIN public.autores a ON p.autor_id = a.id
             WHERE p.id = $1;
         `;
-        
+
         const result = await client.query(query, [poemaId]);
 
         if (result.rows.length === 0) {
@@ -173,7 +173,6 @@ router.get('/:id/info', async (req, res) => {
     }
 });
 
-// --- RUTA /:id ---
 // --- RUTA /:id (Optimizada para mostrar versos completos en la web) ---
 router.get('/:id', async (req, res) => {
     const poemaId = req.params.id;
@@ -181,10 +180,10 @@ router.get('/:id', async (req, res) => {
 
     try {
         client = await pool.connect();
-        
+
         // 1. Obtenemos la información general del poema
         const poemaResult = await client.query(
-            'SELECT id, titulo, transgresion, eco, katarsis, temas_clave, forma_metrica FROM poemas WHERE id = $1', 
+            'SELECT id, titulo, transgresion, eco, katarsis, temas_clave, forma_metrica FROM poemas WHERE id = $1',
             [poemaId]
         );
         if (poemaResult.rows.length === 0) {
@@ -216,9 +215,9 @@ router.get('/:id', async (req, res) => {
         }
 
         // 4. Devolvemos el JSON limpio y directo para el frontend
-        res.json({ 
-            poema: poemaResult.rows[0], 
-            estrofas: estrofasFormateadas 
+        res.json({
+            poema: poemaResult.rows[0],
+            estrofas: estrofasFormateadas
         });
 
     } catch (err) {
@@ -253,7 +252,7 @@ router.get('/:id/autor', async (req, res) => {
 // --- RUTA /:id/relacionados ---
 router.get('/:id/relacionados', async (req, res) => {
     const poemaId = parseInt(req.params.id, 10);
-    
+
     if (isNaN(poemaId)) {
         return res.status(400).json({ error: 'ID de poema inválido' });
     }
@@ -273,16 +272,16 @@ router.get('/:id/relacionados', async (req, res) => {
         }
 
         const { eco, transgresion, katarsis } = actualRes.rows[0];
-        
+
         const query = `
-            SELECT 
-                p.id AS poema_id, 
-                p.titulo AS titulo_poema, 
+            SELECT
+                p.id AS poema_id,
+                p.titulo AS titulo_poema,
                 a.nombre AS autor_nombre,
-                a.imagen_url AS autor_imagen, 
+                a.imagen_url AS autor_imagen,
                 '/poema/' || p.id AS enlace_poema,
-                p.eco, 
-                p.transgresion, 
+                p.eco,
+                p.transgresion,
                 p.katarsis,
                 (ABS(p.eco - $2) + ABS(p.transgresion - $3) + ABS(p.katarsis - $4)) AS distancia_emocional
             FROM public.poemas p
@@ -291,7 +290,7 @@ router.get('/:id/relacionados', async (req, res) => {
             ORDER BY distancia_emocional ASC, RANDOM()
             LIMIT 12;
         `;
-        
+
         const result = await client.query(query, [poemaId, eco, transgresion, katarsis]);
         res.json(result.rows);
     } catch (err) {
@@ -309,9 +308,9 @@ router.get('/:id/entrenamiento', async (req, res) => {
 
     try {
         client = await pool.connect();
-        
+
         const poemaResult = await client.query(
-            'SELECT id, titulo, transgresion, eco, katarsis, temas_clave, forma_metrica FROM poemas WHERE id = $1', 
+            'SELECT id, titulo, transgresion, eco, katarsis, temas_clave, forma_metrica FROM poemas WHERE id = $1',
             [poemaId]
         );
         if (poemaResult.rows.length === 0) return res.status(404).json({ error: 'Poema no encontrado' });
@@ -381,9 +380,9 @@ router.get('/:id/entrenamiento', async (req, res) => {
         }));
 
         // Devolvemos la estructura completa lista para el pipeline de entrenamiento
-        res.json({ 
-            poema: poemaResult.rows[0], 
-            estrofas_tokens: estrofasEstructuradas 
+        res.json({
+            poema: poemaResult.rows[0],
+            estrofas_tokens: estrofasEstructuradas
         });
 
     } catch (err) {
@@ -393,6 +392,7 @@ router.get('/:id/entrenamiento', async (req, res) => {
         if (client) client.release();
     }
 });
+
 // --- RUTA /cuenta/total ---
 router.get('/cuenta/total', async (req, res) => {
   let client;
@@ -481,12 +481,12 @@ router.get('/:id/evaluar', async (req, res) => {
         const tituloPoema = poemaResult.rows[0].titulo;
 
         const estrofasResult = await client.query('SELECT id FROM public.estrofas WHERE poema_id = $1 ORDER BY numero', [poemaId]);
-        
+
         let estrofasFormateadas = [];
 
         for (const estrofaRow of estrofasResult.rows) {
             const versosResult = await client.query('SELECT contenido FROM public.versos WHERE estrofa_id = $1 ORDER BY numero', [estrofaRow.id]);
-            
+
             let versosDeEstrofa = [];
             for (const versoRow of versosResult.rows) {
                 const textoVerso = versoRow.contenido || "";
@@ -521,9 +521,9 @@ router.get('/:id/evaluar', async (req, res) => {
             poema_id: poemaId,
             titulo: tituloPoema,
             metricas_motor: {
-                katarsis:normalizar(katarsis),
-                eco:normalizar(eco),
-                transgresion:normalizar(transgresion)
+                katarsis: normalizar(katarsis),
+                eco: normalizar(eco),
+                transgresion: normalizar(transgresion)
             },
             texto_analizado: dataPython.texto_reconstruido
         });
@@ -554,7 +554,7 @@ router.post('/:id/metricas', async (req, res) => {
       INSERT INTO poema_usuario_metricas (user_id, poema_id, eco, transgresion, katarsis, updated_at)
       VALUES ($1, $2, $3, $4, $5, NOW())
       ON CONFLICT (user_id, poema_id)
-      DO UPDATE SET 
+      DO UPDATE SET
         eco = EXCLUDED.eco,
         transgresion = EXCLUDED.transgresion,
         katarsis = EXCLUDED.katarsis,
@@ -575,6 +575,210 @@ router.post('/:id/metricas', async (req, res) => {
   } catch (error) {
     console.error('🔥 Error SQL al guardar métricas:', error);
     res.status(500).json({ error: 'Error interno del servidor al guardar las métricas' });
+  } finally {
+    if (client) client.release();
+  }
+});
+
+// --- RUTA /guardar-version ---
+// Body: { userId, poemId?, poemaId?, titulo, contenido, plainText?, editorStateJSON? }
+router.post('/guardar-version', async (req, res) => {
+  const {
+    userId,
+    poemId = null,
+    poemaId: bodyPoemaId = null,
+    titulo = 'Poema sin título',
+    contenido = '',
+    plainText,
+    editorStateJSON = null,
+  } = req.body;
+
+  const numericUserId = Number(userId);
+  if (!numericUserId) {
+    return res.status(400).json({ error: 'userId válido es obligatorio' });
+  }
+
+  const textoFinal = typeof contenido === 'string' ? contenido : (plainText || '');
+  const tituloFinal = String(titulo || 'Poema sin título').trim() || 'Poema sin título';
+  const rawId = poemId ?? bodyPoemaId;
+
+  let client;
+  try {
+    client = await pool.connect();
+  } catch (connErr) {
+    console.error('❌ Error crítico al conectar con PostgreSQL:', connErr.message);
+    return res.status(500).json({ error: 'Error de conexión con la base de datos', detalle: connErr.message });
+  }
+
+  try {
+    await client.query('BEGIN');
+
+    // 1. Verificar usuario y obtener o crear su registro en public.autores
+    const userRes = await client.query(
+      'SELECT id, nombre FROM public.usuarios WHERE id = $1',
+      [numericUserId]
+    );
+    if (userRes.rowCount === 0) {
+      await client.query('ROLLBACK');
+      return res.status(404).json({ error: 'Usuario no encontrado' });
+    }
+
+    let autorRes = await client.query(
+      'SELECT id FROM public.autores WHERE usuario_id = $1',
+      [numericUserId]
+    );
+
+    let autorId;
+    if (autorRes.rowCount > 0) {
+      autorId = autorRes.rows[0].id;
+    } else {
+      const nuevoAutor = await client.query(
+        'INSERT INTO public.autores (nombre, usuario_id) VALUES ($1, $2) RETURNING id',
+        [userRes.rows[0].nombre || `Usuario ${numericUserId}`, numericUserId]
+      );
+      autorId = nuevoAutor.rows[0].id;
+    }
+
+    // 2. Crear o actualizar public.poemas verificando propiedad por autor_id
+    let targetPoemId = rawId ? Number(rawId) : null;
+
+    if (!targetPoemId) {
+      const insertPoema = await client.query(
+        `INSERT INTO public.poemas (titulo, autor_id, analisis_orfeo)
+         VALUES ($1, $2, $3::jsonb)
+         RETURNING id, titulo, autor_id, fecha_creacion`,
+        [
+          tituloFinal,
+          autorId,
+          editorStateJSON ? JSON.stringify({ lexical_state: editorStateJSON }) : null,
+        ]
+      );
+      targetPoemId = insertPoema.rows[0].id;
+    } else {
+      const checkPoema = await client.query(
+        'SELECT id, autor_id, analisis_orfeo FROM public.poemas WHERE id = $1',
+        [targetPoemId]
+      );
+
+      if (checkPoema.rowCount === 0) {
+        await client.query('ROLLBACK');
+        return res.status(404).json({ error: 'Poema no encontrado' });
+      }
+
+      if (checkPoema.rows[0].autor_id !== autorId) {
+        await client.query('ROLLBACK');
+        return res.status(403).json({ error: 'El poema no pertenece a este usuario' });
+      }
+
+      const analisisActual =
+        checkPoema.rows[0].analisis_orfeo && typeof checkPoema.rows[0].analisis_orfeo === 'object'
+          ? checkPoema.rows[0].analisis_orfeo
+          : {};
+
+      await client.query(
+        `UPDATE public.poemas
+         SET titulo = $1,
+             analisis_orfeo = $2::jsonb
+         WHERE id = $3`,
+        [
+          tituloFinal,
+          editorStateJSON
+            ? JSON.stringify({ ...analisisActual, lexical_state: editorStateJSON })
+            : JSON.stringify(analisisActual),
+          targetPoemId,
+        ]
+      );
+    }
+
+    // 3. Insertar snapshot en public.versiones_poema
+    const versionInsert = await client.query(
+      `INSERT INTO public.versiones_poema (poema_id, titulo, contenido)
+       VALUES ($1, $2, $3)
+       RETURNING id, poema_id, titulo, contenido, fecha_version`,
+      [targetPoemId, tituloFinal, textoFinal]
+    );
+
+    // 4. Listar todas las versiones del poema (más reciente primero)
+    const versionesRes = await client.query(
+      `SELECT id, poema_id, titulo, contenido, fecha_version
+       FROM public.versiones_poema
+       WHERE poema_id = $1
+       ORDER BY id DESC`,
+      [targetPoemId]
+    );
+
+    await client.query('COMMIT');
+
+    return res.status(200).json({
+      poemId: targetPoemId,
+      poemaId: targetPoemId,
+      autorId,
+      userId: numericUserId,
+      titulo: tituloFinal,
+      savedVersion: versionInsert.rows[0],
+      versions: versionesRes.rows,
+    });
+  } catch (error) {
+    if (client) {
+      await client.query('ROLLBACK').catch(() => {});
+    }
+    console.error('🔥 Error en POST /guardar-version:', error.message);
+    return res.status(500).json({ error: 'Error al guardar la versión del poema', detalle: error.message });
+  } finally {
+    if (client) client.release();
+  }
+});
+
+// --- RUTA /:poemId/versiones ---
+// Query: ?userId=...
+router.get('/:poemId/versiones', async (req, res) => {
+  const poemId = Number(req.params.poemId);
+  const numericUserId = Number(req.query.userId);
+
+  if (!poemId || !numericUserId) {
+    return res.status(400).json({ error: 'poemId y userId son obligatorios' });
+  }
+
+  let client;
+  try {
+    client = await pool.connect();
+  } catch (connErr) {
+    console.error('❌ Error crítico al conectar con PostgreSQL:', connErr.message);
+    return res.status(500).json({ error: 'Error de conexión con la base de datos', detalle: connErr.message });
+  }
+
+  try {
+    const poemRes = await client.query(
+      `SELECT p.id, p.titulo, p.autor_id, a.usuario_id
+       FROM public.poemas p
+       LEFT JOIN public.autores a ON p.autor_id = a.id
+       WHERE p.id = $1`,
+      [poemId]
+    );
+
+    if (poemRes.rowCount === 0) {
+      return res.status(404).json({ error: 'Poema no encontrado' });
+    }
+
+    if (poemRes.rows[0].usuario_id && poemRes.rows[0].usuario_id !== numericUserId) {
+      return res.status(403).json({ error: 'Sin permiso sobre este poema' });
+    }
+
+    const versionesRes = await client.query(
+      `SELECT id, poema_id, titulo, contenido, fecha_version
+       FROM public.versiones_poema
+       WHERE poema_id = $1
+       ORDER BY id DESC`,
+      [poemId]
+    );
+
+    return res.status(200).json({
+      poem: poemRes.rows[0],
+      versions: versionesRes.rows,
+    });
+  } catch (error) {
+    console.error('🔥 Error en GET /:poemId/versiones:', error.message);
+    return res.status(500).json({ error: 'Error al obtener versiones', detalle: error.message });
   } finally {
     if (client) client.release();
   }
