@@ -1,6 +1,171 @@
 const express = require('express');
 const router = express.Router();
 const pool = require('../db/connection'); // asegúrate que exporta Pool de pg
+const path = require('path');
+const fs = require('fs');
+const multer = require('multer');
+
+const avatarsDir = path.join(__dirname, '..', 'uploads', 'avatar');
+fs.mkdirSync(avatarsDir, { recursive: true });
+
+const storage = multer.diskStorage({
+  destination: (_req, _file, cb) => cb(null, avatarsDir),
+  filename: (req, file, cb) => {
+    const ext = path.extname(file.originalname || '').toLowerCase();
+    const safeExt = ['.png', '.jpg', '.jpeg', '.webp', '.gif', '.svg'].includes(ext)
+      ? ext
+      : '.png';
+    const userId = req.body.usuario_id || 'anon';
+    cb(null, `autor-${userId}-${Date.now()}${safeExt}`);
+  },
+});
+
+const uploadAvatar = multer({
+  storage,
+  limits: { fileSize: 2 * 1024 * 1024 }, // 2 MB máx.
+  fileFilter: (_req, file, cb) => {
+    if (!file.mimetype.startsWith('image/')) {
+      return cb(new Error('Solo se permiten archivos de imagen'));
+    }
+    cb(null, true);
+  },
+});
+
+// Obtener ficha de autor vinculada al usuario
+router.get('/me/autor', async (req, res) => {
+  const usuarioId = parseInt(req.query.usuarioId, 10);
+  if (isNaN(usuarioId)) {
+    return res.status(400).json({ error: 'usuarioId inválido' });
+  }
+
+  try {
+    const result = await pool.query(
+      'SELECT * FROM public.autores WHERE usuario_id = $1',
+      [usuarioId]
+    );
+
+    if (result.rows.length === 0) {
+      return res.status(404).json({ autor: null });
+    }
+
+    return res.json({ autor: result.rows[0] });
+  } catch (err) {
+    console.error('Error en GET /me/autor:', err);
+    return res.status(500).json({ error: 'Error al obtener el autor' });
+  }
+});
+
+// Crear o actualizar ficha de autor vinculada a usuario_id
+router.put('/me/autor', async (req, res) => {
+  console.log('PUT /me/autor recibido con body:', req.body);
+  const usuarioId = parseInt(req.body.usuario_id, 10);
+  const nombre = String(req.body.nombre || '').trim();
+
+  if (isNaN(usuarioId)) {
+    return res.status(400).json({ error: 'usuario_id inválido' });
+  }
+  if (!nombre) {
+    return res.status(400).json({ error: 'El nombre del autor es obligatorio' });
+  }
+
+  console.log('biografia recibida:', req.body.biografia);
+  const imagenUrl = req.body.imagen_url ? String(req.body.imagen_url).trim() : null;
+  const biografia = req.body.biografia ? String(req.body.biografia).trim() : null;
+  const biografiaResumen = req.body.biografia_resumen
+    ? String(req.body.biografia_resumen).trim()
+    : null;
+  const biografiaCompleta = req.body.biografia_completa
+    ? String(req.body.biografia_completa).trim()
+    : null;
+  const fechaNacimiento = req.body.fecha_nacimiento || null;
+  const fechaFallecimiento = req.body.fecha_fallecimiento || null;
+  const nacionalidadId = req.body.nacionalidad_id
+    ? String(req.body.nacionalidad_id).trim()
+    : null;
+  const wikidataId = req.body.wikidata_id ? String(req.body.wikidata_id).trim() : null;
+
+  try {
+    const query = `
+      INSERT INTO public.autores (
+        usuario_id,
+        nombre,
+        imagen_url,
+        biografia,
+        biografia_resumen,
+        biografia_completa,
+        fecha_nacimiento,
+        fecha_fallecimiento,
+        nacionalidad_id,
+        wikidata_id
+      )
+      VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+      ON CONFLICT (usuario_id)
+      DO UPDATE SET
+        nombre = EXCLUDED.nombre,
+        imagen_url = EXCLUDED.imagen_url,
+        biografia = EXCLUDED.biografia,
+        biografia_resumen = EXCLUDED.biografia_resumen,
+        biografia_completa = EXCLUDED.biografia_completa,
+        fecha_nacimiento = EXCLUDED.fecha_nacimiento,
+        fecha_fallecimiento = EXCLUDED.fecha_fallecimiento,
+        nacionalidad_id = EXCLUDED.nacionalidad_id,
+        wikidata_id = EXCLUDED.wikidata_id
+      RETURNING *
+    `;
+
+    const result = await pool.query(query, [
+      usuarioId,
+      nombre,
+      imagenUrl,
+      biografia,
+      biografiaResumen,
+      biografiaCompleta,
+      fechaNacimiento,
+      fechaFallecimiento,
+      nacionalidadId,
+      wikidataId,
+    ]);
+
+    return res.json({ autor: result.rows[0] });
+  } catch (err) {
+    console.error('Error en PUT /me/autor:', err);
+    return res.status(500).json({ error: 'Error al guardar el autor' });
+  }
+});
+
+// Subir avatar y guardar la URL en public.autores.imagen_url
+router.post('/me/avatar', uploadAvatar.single('avatar'), async (req, res) => {
+  const usuarioId = parseInt(req.body.usuario_id, 10);
+  if (isNaN(usuarioId)) {
+    return res.status(400).json({ error: 'usuario_id inválido' });
+  }
+  if (!req.file) {
+    return res.status(400).json({ error: 'No se recibió ninguna imagen' });
+  }
+
+  const publicUrl = `${req.protocol}://${req.get('host')}/uploads/avatar/${req.file.filename}`;
+
+  try {
+    const result = await pool.query(
+      `
+        INSERT INTO public.autores (usuario_id, nombre, imagen_url)
+        VALUES ($1, COALESCE((SELECT nombre FROM public.autores WHERE usuario_id = $1), 'Autor'), $2)
+        ON CONFLICT (usuario_id)
+        DO UPDATE SET imagen_url = EXCLUDED.imagen_url
+        RETURNING *
+      `,
+      [usuarioId, publicUrl]
+    );
+
+    return res.status(200).json({
+      imagen_url: publicUrl,
+      autor: result.rows[0],
+    });
+  } catch (err) {
+    console.error('Error en POST /me/avatar:', err);
+    return res.status(500).json({ error: 'Error al guardar el avatar' });
+  }
+});
 
 // Obtener todos los usuarios
 router.get('/', async (req, res) => {
@@ -37,7 +202,6 @@ router.get('/:id', async (req, res) => {
 router.post('/login', async (req, res) => {
   const { email, password } = req.body;
   try {
-    // Hacemos un LEFT JOIN para traer también los datos del autor/poeta vinculado
     const query = `
       SELECT 
         u.id AS user_id, 
@@ -55,17 +219,15 @@ router.post('/login', async (req, res) => {
 
     if (result.rows.length > 0) {
       const row = result.rows[0];
-      
-      // Devolvemos el usuario junto con la información del poeta
-      res.json({ 
-        id: row.user_id, 
-        name: row.user_nombre, 
+      res.json({
+        id: row.user_id,
+        name: row.user_nombre,
         email: row.email,
         autor: row.autor_id ? {
           id: row.autor_id,
           nombre: row.autor_nombre,
           biografia: row.biografia
-        } : null // Si no tiene poeta vinculado, devuelve null
+        } : null
       });
     } else {
       res.status(401).send('Credenciales inválidas');
@@ -77,26 +239,51 @@ router.post('/login', async (req, res) => {
 });
 
 router.post('/register', async (req, res) => {
+  const rawNombre = typeof req.body.nombre === 'string' ? req.body.nombre.trim() : '';
+  const email = typeof req.body.email === 'string' ? req.body.email.trim().toLowerCase() : '';
+  const password = typeof req.body.password === 'string' ? req.body.password : '';
 
-  console.log(req)
-  const { nombre, email, password } = req.body;
+  if (!email || !password) {
+    return res.status(400).json({ error: 'Email y contraseña obligatorios' });
+  }
+
+  const nombreFinal = rawNombre || email.split('@')[0];
 
   try {
-    // Generar hash de la contraseña
-   // const hashedPassword = await bcrypt.hash(password, 10);
-    console.log(req.body)
-    // Insertar en la base de datos
-    await pool.query(
-      'INSERT INTO usuarios (nombre, email, password) VALUES ($1, $2, $3)',
-      [nombre, email, password]
-    );
+    const passwordToStore = password;
 
-    res.status(201).send('Usuario registrado correctamente');
+    const insertQuery = `
+      INSERT INTO public.usuarios (nombre, email, password, password_hash, auth_provider)
+      VALUES ($1, $2, $3, $4, 'local')
+      RETURNING id, nombre, email, auth_provider
+    `;
+
+    const result = await pool.query(insertQuery, [
+      nombreFinal,
+      email,
+      passwordToStore,
+      passwordToStore,
+    ]);
+
+    return res.status(201).json({
+      message: 'Usuario registrado correctamente',
+      user: result.rows[0],
+    });
   } catch (err) {
-    console.error(err);
-    res.status(500).send('Error al registrar usuario');
+    console.error('Error en POST /register:', err);
+
+    if (err.code === '23505') {
+      return res.status(409).json({ error: 'Ese correo electrónico ya está registrado' });
+    }
+
+    if (err.code === '23514') {
+      return res.status(400).json({ error: 'El formato del correo electrónico no es válido' });
+    }
+
+    return res.status(500).json({ error: 'Error al registrar usuario' });
   }
 });
+
 // Login o Registro automático con Google
 router.post('/google-login', async (req, res) => {
   const { email, name } = req.body;
@@ -106,7 +293,6 @@ router.post('/google-login', async (req, res) => {
   }
 
   try {
-    // 1. Buscamos si el usuario ya existe por su email (y traemos su autor si tiene)
     const selectQuery = `
       SELECT 
         u.id AS user_id, 
@@ -121,7 +307,6 @@ router.post('/google-login', async (req, res) => {
     `;
     const existingUser = await pool.query(selectQuery, [email]);
 
-    // 2. Si ya existe, devolvemos exactamente el mismo formato que /login
     if (existingUser.rows.length > 0) {
       const row = existingUser.rows[0];
       return res.json({
@@ -136,8 +321,6 @@ router.post('/google-login', async (req, res) => {
       });
     }
 
-    // 3. Si NO existe, lo creamos en la tabla usuarios y devolvemos su nuevo ID
-    // (Usamos un string aleatorio o null en password por si la columna tiene restricción NOT NULL)
     const dummyPassword = `google_oauth_${Date.now()}`;
     const insertQuery = `
       INSERT INTO usuarios (nombre, email, password) 
@@ -156,7 +339,7 @@ router.post('/google-login', async (req, res) => {
       id: newUser.id,
       name: newUser.nombre,
       email: newUser.email,
-      autor: null // Al ser nuevo, aún no tiene perfil de autor vinculado
+      autor: null
     });
 
   } catch (err) {
