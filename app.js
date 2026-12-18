@@ -2,24 +2,46 @@ const path = require('path');
 const express = require('express');
 const cors = require('cors');
 const app = express();
-const port = 4000;
+const port = process.env.PORT || 4000;
 
-const allowedOrigins = ['http://localhost:3000'];
+// Orígenes permitidos (local + producción + variables de entorno)
+const envOrigins = (process.env.CORS_ORIGINS || '')
+  .split(',')
+  .map((o) => o.trim())
+  .filter(Boolean);
+
+const allowedOrigins = [
+  'http://localhost:3000',
+  'https://orfeo.io',
+  'https://www.orfeo.io',
+  ...envOrigins,
+];
 
 // 1. CORS con credenciales para peticiones desde el frontend (Next.js)
-app.use(
-  cors({
-    origin(origin, callback) {
-      if (!origin || allowedOrigins.includes(origin)) {
-        return callback(null, true);
-      }
-      return callback(new Error('No permitido por CORS'));
-    },
-    credentials: true,
-    methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
-    allowedHeaders: ['Content-Type', 'Authorization'],
-  })
-);
+const corsOptions = {
+  origin(origin, callback) {
+    // Permite peticiones sin Origin (curl, Postman, SSR/server-to-server)
+    if (!origin) return callback(null, true);
+
+    const isAllowed =
+      allowedOrigins.includes(origin) ||
+      /^https:\/\/[a-z0-9-]+\.vercel\.app$/i.test(origin);
+
+    if (isAllowed) {
+      return callback(null, true);
+    }
+
+    const err = new Error(`Origen no permitido por CORS: ${origin}`);
+    err.statusCode = 403;
+    return callback(err);
+  },
+  credentials: true,
+  methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
+  allowedHeaders: ['Content-Type', 'Authorization'],
+};
+
+app.use(cors(corsOptions));
+app.options(/.*/, cors(corsOptions));
 
 // 2. Ruta estática para servir archivos subidos (avatares, etc.)
 app.use(
@@ -58,11 +80,20 @@ app.use('/estrofa', estrofaRoute);
 app.use('/sitemap', sitemapsRoute);
 
 // 6. Manejo de errores 404
-app.use((req, res, next) => {
+app.use((req, res) => {
   res.status(404).json({ error: 'Ruta no encontrada' });
 });
 
-// 7. Iniciar servidor
+// 7. Manejo centralizado de errores (incluye CORS)
+app.use((err, req, res, next) => {
+  if (err && String(err.message || '').startsWith('Origen no permitido por CORS')) {
+    return res.status(403).json({ error: err.message });
+  }
+  console.error('Error no controlado:', err);
+  return res.status(err.statusCode || 500).json({ error: 'Error interno del servidor' });
+});
+
+// 8. Iniciar servidor
 app.listen(port, () => {
-  console.log(`Server is running on http://localhost:${port}`);
+  console.log(`Server is running on port ${port}`);
 });
