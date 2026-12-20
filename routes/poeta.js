@@ -40,18 +40,6 @@ router.get('/search', async (req, res) => {
 });
 
 // Obtener el total de autores
-router.get('/cuenta/total', async (req, res) => {
-  try {
-    const result = await pool.query('SELECT COUNT(*) FROM autores');
-    const total = parseInt(result.rows[0].count, 10);
-    res.json({ total });
-  } catch (err) {
-    console.error('Error al contar autores:', err);
-    res.status(500).json({ error: 'Error al obtener la cuenta de autores' });
-  }
-});
-
-// Obtener autores destacados aleatorios con al menos 10 poemas y con imagen válida
 router.get('/top/destacados', async (req, res) => {
   try {
     const query = `
@@ -61,8 +49,8 @@ router.get('/top/destacados', async (req, res) => {
         a.imagen_url, 
         a.biografia,
         COUNT(p.id) AS cantidad_poemas
-      FROM autores a
-      JOIN poemas p ON a.id = p.autor_id
+      FROM public.autores a
+      JOIN public.poemas p ON a.id = p.autor_id
       WHERE a.imagen_url IS NOT NULL
         AND BTRIM(a.imagen_url) <> ''
         AND a.fecha_fallecimiento < '2000-01-01'
@@ -79,7 +67,6 @@ router.get('/top/destacados', async (req, res) => {
     res.status(500).json({ error: 'Error al obtener autores destacados' });
   }
 });
-
 // Obtener todos los autores con nombre de país
 router.get('/', async (req, res) => {
   try {
