@@ -200,42 +200,67 @@ router.get('/:id', async (req, res) => {
 });
 
 // Login de usuario
+
+
 router.post('/login', async (req, res) => {
-  const { email, password } = req.body;
+  const email = typeof req.body?.email === 'string'
+    ? req.body.email.trim().toLowerCase()
+    : '';
+  const password = typeof req.body?.password === 'string'
+    ? req.body.password
+    : '';
+
+  if (!email || !password) {
+    return res.status(400).json({ error: 'Email y contraseña obligatorios' });
+  }
+
   try {
     const query = `
       SELECT 
         u.id AS user_id, 
         u.nombre AS user_nombre, 
-        u.email, 
+        u.email,
+        u.password,
         a.id AS autor_id, 
         a.nombre AS autor_nombre,
         a.biografia
       FROM usuarios u
       LEFT JOIN autores a ON a.usuario_id = u.id
-      WHERE u.email = $1 AND u.password = $2
+      WHERE LOWER(TRIM(u.email)) = $1
+      LIMIT 1
     `;
 
-    const result = await pool.query(query, [email, password]);
+    const result = await pool.query(query, [email]);
 
-    if (result.rows.length > 0) {
-      const row = result.rows[0];
-      res.json({
-        id: row.user_id,
-        name: row.user_nombre,
-        email: row.email,
-        autor: row.autor_id ? {
-          id: row.autor_id,
-          nombre: row.autor_nombre,
-          biografia: row.biografia
-        } : null
-      });
-    } else {
-      res.status(401).send('Credenciales inválidas');
+    if (result.rows.length === 0) {
+      return res.status(401).send('Credenciales inválidas');
     }
+
+    const row = result.rows[0];
+    if (!row.password) {
+      return res.status(401).send('Credenciales inválidas');
+    }
+
+    const isValidPassword = await bcrypt.compare(password, row.password);
+    if (!isValidPassword) {
+      return res.status(401).send('Credenciales inválidas');
+    }
+
+    return res.json({
+      id: row.user_id,
+      name: row.user_nombre,
+      email: row.email,
+      autor: row.autor_id
+        ? {
+            id: row.autor_id,
+            nombre: row.autor_nombre,
+            biografia: row.biografia,
+          }
+        : null,
+    });
   } catch (err) {
     console.error(err);
-    res.status(500).send('Error interno');
+    return res.status(500).send('Error interno');
   }
 });
 
