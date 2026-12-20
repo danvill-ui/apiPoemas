@@ -4,7 +4,6 @@ const router = express.Router();
 const pool = require('../db/connection'); // tu Pool de pg
 const spanishVerbs = require('spanish-verbs');
 const dictionary = spanishVerbs.dictionary;
-
 // PATCH para actualizar con definición RAE
 router.patch("/:palabra", async (req, res) => {
   const { palabra } = req.params;
