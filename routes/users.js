@@ -242,16 +242,23 @@ router.post('/login', async (req, res) => {
 
 
 router.post('/register', async (req, res) => {
+  const reqId = `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+
+  console.log(`[register ${reqId}] IN`, {
+    hasBody: Boolean(req.body),
+    keys: req.body ? Object.keys(req.body) : [],
+    nombreType: typeof req.body?.nombre,
+    email: typeof req.body?.email === 'string' ? req.body.email.trim().toLowerCase() : null,
+    passwordLen: typeof req.body?.password === 'string' ? req.body.password.length : null,
+  });
+
   const rawNombre = typeof req.body?.nombre === 'string' ? req.body.nombre.trim() : '';
   const email = typeof req.body?.email === 'string' ? req.body.email.trim().toLowerCase() : '';
   const password = typeof req.body?.password === 'string' ? req.body.password : '';
 
   if (!email || !password) {
-    return res.status(400).json({ error: 'Email y contraseña obligatorios' });
-  }
-
-  if (password.length < 8) {
-    return res.status(400).json({ error: 'La contraseña debe tener al menos 8 caracteres' });
+    console.warn(`[register ${reqId}] 400: faltan email o password`);
+    return res.status(400).json({ error: 'Email y contraseña obligatorios', reqId });
   }
 
   const nombreFinal = rawNombre || email.split('@')[0];
@@ -259,45 +266,71 @@ router.post('/register', async (req, res) => {
   try {
     const passwordHash = await bcrypt.hash(password, 10);
 
-    // Si tu tabla tiene columna `password` NOT NULL heredada, puedes pasar null si lo permite
-    // o dejar de escribir contraseña en claro cuando migres el esquema.
     const insertQuery = `
-      INSERT INTO public.usuarios (nombre, email, password_hash, auth_provider)
-      VALUES ($1, $2, $3, 'local')
+      INSERT INTO public.usuarios (nombre, email, password, password_hash, auth_provider)
+      VALUES ($1, $2, $3, $4, 'local')
       RETURNING id, nombre, email, auth_provider
     `;
 
+    console.log(`[register ${reqId}] QUERY_START`, {
+      email,
+      nombreFinal,
+      hashPrefix: passwordHash.slice(0, 7),
+    });
+
+    // Si tu columna `password` en PG es NOT NULL y no quieres guardar texto plano,
+    // prueba temporalmente con passwordHash o null según tu esquema.
     const result = await pool.query(insertQuery, [
       nombreFinal,
       email,
       passwordHash,
+      passwordHash,
     ]);
+
+    console.log(`[register ${reqId}] OK`, { userId: result.rows[0]?.id });
 
     return res.status(201).json({
       message: 'Usuario registrado correctamente',
       user: result.rows[0],
     });
   } catch (err) {
-    console.error('Error en POST /register:', {
-      code: err.code,
-      detail: err.detail,
-      constraint: err.constraint,
-      message: err.message,
+    console.error(`[register ${reqId}] CATCH`, {
+      name: err?.name,
+      message: err?.message,
+      code: err?.code,
+      errno: err?.errno,
+      detail: err?.detail,
+      schema: err?.schema,
+      table: err?.table,
+      column: err?.column,
+      constraint: err?.constraint,
+      stack: err?.stack,
     });
 
-    if (err.code === '23505') {
-      return res.status(409).json({ error: 'Ese correo electrónico ya está registrado' });
+    if (err?.code === '23505') {
+      return res.status(409).json({ error: 'Ese correo electrónico ya está registrado', reqId });
     }
 
-    if (err.code === '23502') {
-      return res.status(400).json({ error: 'Faltan campos obligatorios en el registro' });
+    if (err?.code === '23502') {
+      return res.status(400).json({
+        error: `Falta el campo obligatorio: ${err?.column || 'desconocido'}`,
+        reqId,
+      });
     }
 
-    if (err.code === '23514') {
-      return res.status(400).json({ error: 'Datos no válidos (revisa email o contraseña)' });
+    if (err?.code === '23514') {
+      return res.status(400).json({
+        error: `Violación de restricción (${err?.constraint || 'CHECK'})`,
+        reqId,
+      });
     }
 
-    return res.status(500).json({ error: 'Error al registrar usuario' });
+    return res.status(500).json({
+      error: 'Error al registrar usuario',
+      reqId,
+      // Quita debug cuando encuentres el fallo
+      debug: process.env.NODE_ENV !== 'production' ? err?.message : undefined,
+    });
   }
 });
 
