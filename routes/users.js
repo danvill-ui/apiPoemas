@@ -4,6 +4,7 @@ const pool = require('../db/connection'); // asegúrate que exporta Pool de pg
 const path = require('path');
 const fs = require('fs');
 const multer = require('multer');
+const bcrypt = require('bcryptjs'); // o 'bcrypt'
 
 const avatarsDir = path.join(__dirname, '..', 'uploads', 'avatar');
 fs.mkdirSync(avatarsDir, { recursive: true });
@@ -238,31 +239,38 @@ router.post('/login', async (req, res) => {
   }
 });
 
+
+
 router.post('/register', async (req, res) => {
-  const rawNombre = typeof req.body.nombre === 'string' ? req.body.nombre.trim() : '';
-  const email = typeof req.body.email === 'string' ? req.body.email.trim().toLowerCase() : '';
-  const password = typeof req.body.password === 'string' ? req.body.password : '';
+  const rawNombre = typeof req.body?.nombre === 'string' ? req.body.nombre.trim() : '';
+  const email = typeof req.body?.email === 'string' ? req.body.email.trim().toLowerCase() : '';
+  const password = typeof req.body?.password === 'string' ? req.body.password : '';
 
   if (!email || !password) {
     return res.status(400).json({ error: 'Email y contraseña obligatorios' });
   }
 
+  if (password.length < 8) {
+    return res.status(400).json({ error: 'La contraseña debe tener al menos 8 caracteres' });
+  }
+
   const nombreFinal = rawNombre || email.split('@')[0];
 
   try {
-    const passwordToStore = password;
+    const passwordHash = await bcrypt.hash(password, 10);
 
+    // Si tu tabla tiene columna `password` NOT NULL heredada, puedes pasar null si lo permite
+    // o dejar de escribir contraseña en claro cuando migres el esquema.
     const insertQuery = `
-      INSERT INTO public.usuarios (nombre, email, password, password_hash, auth_provider)
-      VALUES ($1, $2, $3, $4, 'local')
+      INSERT INTO public.usuarios (nombre, email, password_hash, auth_provider)
+      VALUES ($1, $2, $3, 'local')
       RETURNING id, nombre, email, auth_provider
     `;
 
     const result = await pool.query(insertQuery, [
       nombreFinal,
       email,
-      passwordToStore,
-      passwordToStore,
+      passwordHash,
     ]);
 
     return res.status(201).json({
@@ -270,14 +278,23 @@ router.post('/register', async (req, res) => {
       user: result.rows[0],
     });
   } catch (err) {
-    console.error('Error en POST /register:', err);
+    console.error('Error en POST /register:', {
+      code: err.code,
+      detail: err.detail,
+      constraint: err.constraint,
+      message: err.message,
+    });
 
     if (err.code === '23505') {
       return res.status(409).json({ error: 'Ese correo electrónico ya está registrado' });
     }
 
+    if (err.code === '23502') {
+      return res.status(400).json({ error: 'Faltan campos obligatorios en el registro' });
+    }
+
     if (err.code === '23514') {
-      return res.status(400).json({ error: 'El formato del correo electrónico no es válido' });
+      return res.status(400).json({ error: 'Datos no válidos (revisa email o contraseña)' });
     }
 
     return res.status(500).json({ error: 'Error al registrar usuario' });
