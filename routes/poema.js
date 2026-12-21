@@ -598,6 +598,8 @@ router.post('/:id/metricas', async (req, res) => {
 
 // --- RUTA /guardar-version ---
 // Body: { userId, poemId?, poemaId?, titulo, contenido, plainText?, editorStateJSON? }
+// --- RUTA /guardar-version ---
+// Body: { userId, poemId?, poemaId?, titulo, contenido, plainText?, editorStateJSON? }
 router.post('/guardar-version', async (req, res) => {
   const {
     userId,
@@ -610,7 +612,7 @@ router.post('/guardar-version', async (req, res) => {
   } = req.body;
 
   const numericUserId = Number(userId);
-  if (!numericUserId) {
+  if (!Number.isInteger(numericUserId) || numericUserId <= 0) {
     return res.status(400).json({ error: 'userId válido es obligatorio' });
   }
 
@@ -622,57 +624,72 @@ router.post('/guardar-version', async (req, res) => {
   try {
     client = await pool.connect();
   } catch (connErr) {
-    return res.status(500).json({ error: 'Error de conexión con la base de datos', detalle: connErr.message });
+    return res.status(500).json({
+      error: 'Error de conexión con la base de datos',
+      detalle: connErr.message,
+    });
   }
 
   try {
     await client.query('BEGIN');
 
-    // Obtener o crear autor vinculado al usuario
+    // 1. Resolver autorId (priorizando usuarios.id -> autores.usuario_id, con fallback a autores.id)
+    let autorId = null;
+
     const userRes = await client.query(
       'SELECT id, nombre FROM public.usuarios WHERE id = $1',
       [numericUserId]
     );
-    if (userRes.rowCount === 0) {
-      await client.query('ROLLBACK');
-      return res.status(404).json({ error: 'Usuario no encontrado' });
-    }
 
-    let autorRes = await client.query(
-      'SELECT id FROM public.autores WHERE usuario_id = $1',
-      [numericUserId]
-    );
-
-    let autorId;
-    if (autorRes.rowCount > 0) {
-      autorId = autorRes.rows[0].id;
-    } else {
-      const nuevoAutor = await client.query(
-        'INSERT INTO public.autores (nombre, usuario_id) VALUES ($1, $2) RETURNING id',
-        [userRes.rows[0].nombre || `Usuario ${numericUserId}`, numericUserId]
+    if (userRes.rowCount > 0) {
+      const autorRes = await client.query(
+        'SELECT id FROM public.autores WHERE usuario_id = $1',
+        [numericUserId]
       );
-      autorId = nuevoAutor.rows[0].id;
+
+      if (autorRes.rowCount > 0) {
+        autorId = autorRes.rows[0].id;
+      } else {
+        const nuevoAutor = await client.query(
+          'INSERT INTO public.autores (nombre, usuario_id) VALUES ($1, $2) RETURNING id',
+          [userRes.rows[0].nombre || `Usuario ${numericUserId}`, numericUserId]
+        );
+        autorId = nuevoAutor.rows[0].id;
+      }
+    } else {
+      const autorByIdRes = await client.query(
+        'SELECT id FROM public.autores WHERE id = $1',
+        [numericUserId]
+      );
+
+      if (autorByIdRes.rowCount === 0) {
+        await client.query('ROLLBACK');
+        return res.status(404).json({ error: 'Usuario o autor no encontrado' });
+      }
+      autorId = autorByIdRes.rows[0].id;
     }
 
-    const parsedId = rawId ? Number(rawId) : null;
+    // 2. Crear o actualizar poema
+    const parsedId = rawId !== null && rawId !== undefined && rawId !== '' ? Number(rawId) : null;
     let targetPoemId = Number.isInteger(parsedId) && parsedId > 0 ? parsedId : null;
+    let estadoActual = 'borrador';
 
-    // Si NO hay currentPoemId -> crear nuevo poema y obtener su nueva id
+    const analisisPayload = editorStateJSON
+      ? JSON.stringify({ lexical_state: editorStateJSON })
+      : null;
+
     if (!targetPoemId) {
       const insertPoema = await client.query(
-        `INSERT INTO public.poemas (titulo, autor_id, analisis_orfeo)
-         VALUES ($1, $2, $3::jsonb)
-         RETURNING id, titulo, autor_id, fecha_creacion`,
-        [
-          tituloFinal,
-          autorId,
-          editorStateJSON ? JSON.stringify({ lexical_state: editorStateJSON }) : null,
-        ]
+        `INSERT INTO public.poemas (titulo, autor_id, estado, analisis_orfeo)
+         VALUES ($1, $2, 'borrador', $3::jsonb)
+         RETURNING id, titulo, autor_id, estado, fecha_creacion`,
+        [tituloFinal, autorId, analisisPayload]
       );
       targetPoemId = insertPoema.rows[0].id;
+      estadoActual = insertPoema.rows[0].estado || 'borrador';
     } else {
       const checkPoema = await client.query(
-        'SELECT id, autor_id, analisis_orfeo FROM public.poemas WHERE id = $1',
+        'SELECT id, autor_id, estado, analisis_orfeo FROM public.poemas WHERE id = $1',
         [targetPoemId]
       );
 
@@ -686,27 +703,27 @@ router.post('/guardar-version', async (req, res) => {
         return res.status(403).json({ error: 'El poema no pertenece a este usuario' });
       }
 
+      estadoActual = checkPoema.rows[0].estado || 'borrador';
+
       const analisisActual =
         checkPoema.rows[0].analisis_orfeo && typeof checkPoema.rows[0].analisis_orfeo === 'object'
           ? checkPoema.rows[0].analisis_orfeo
           : {};
+
+      const siguienteAnalisis = editorStateJSON
+        ? JSON.stringify({ ...analisisActual, lexical_state: editorStateJSON })
+        : JSON.stringify(analisisActual);
 
       await client.query(
         `UPDATE public.poemas
          SET titulo = $1,
              analisis_orfeo = $2::jsonb
          WHERE id = $3`,
-        [
-          tituloFinal,
-          editorStateJSON
-            ? JSON.stringify({ ...analisisActual, lexical_state: editorStateJSON })
-            : JSON.stringify(analisisActual),
-          targetPoemId,
-        ]
+        [tituloFinal, siguienteAnalisis, targetPoemId]
       );
     }
 
-    // Guardar la primera versión en versiones_poema con esa nueva targetPoemId
+    // 3. Insertar versión en versiones_poema
     const versionInsert = await client.query(
       `INSERT INTO public.versiones_poema (poema_id, titulo, contenido)
        VALUES ($1, $2, $3)
@@ -730,12 +747,18 @@ router.post('/guardar-version', async (req, res) => {
       autorId,
       userId: numericUserId,
       titulo: tituloFinal,
+      estado: estadoActual,
       savedVersion: versionInsert.rows[0],
       versions: versionesRes.rows,
+      commits: versionesRes.rows,
     });
   } catch (error) {
     await client.query('ROLLBACK').catch(() => {});
-    return res.status(500).json({ error: 'Error al guardar la versión del poema', detalle: error.message });
+    console.error('🔥 Error en POST /poema/guardar-version:', error);
+    return res.status(500).json({
+      error: 'Error al guardar la versión del poema',
+      detalle: error.message,
+    });
   } finally {
     if (client) client.release();
   }
