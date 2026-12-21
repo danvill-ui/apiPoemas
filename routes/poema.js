@@ -597,12 +597,11 @@ router.post('/:id/metricas', async (req, res) => {
 });
 
 // --- RUTA /guardar-version ---
-// Body: { userId, poemId?, poemaId?, titulo, contenido, plainText?, editorStateJSON? }
-// --- RUTA /guardar-version ---
-// Body: { userId, poemId?, poemaId?, titulo, contenido, plainText?, editorStateJSON? }
+// Body: { userId?, email?, poemId?, poemaId?, titulo, contenido, plainText?, editorStateJSON? }
 router.post('/guardar-version', async (req, res) => {
   const {
-    userId,
+    userId = null,
+    email = null,
     poemId = null,
     poemaId: bodyPoemaId = null,
     titulo = 'Poema sin título',
@@ -612,8 +611,11 @@ router.post('/guardar-version', async (req, res) => {
   } = req.body;
 
   const numericUserId = Number(userId);
-  if (!Number.isInteger(numericUserId) || numericUserId <= 0) {
-    return res.status(400).json({ error: 'userId válido es obligatorio' });
+  const hasValidUserId = Number.isInteger(numericUserId) && numericUserId > 0;
+  const normalizedEmail = typeof email === 'string' ? email.trim().toLowerCase() : '';
+
+  if (!hasValidUserId && !normalizedEmail) {
+    return res.status(400).json({ error: 'userId o email válido es obligatorio' });
   }
 
   const textoFinal = typeof contenido === 'string' ? contenido : (plainText || '');
@@ -633,18 +635,34 @@ router.post('/guardar-version', async (req, res) => {
   try {
     await client.query('BEGIN');
 
-    // 1. Resolver autorId (priorizando usuarios.id -> autores.usuario_id, con fallback a autores.id)
+    // 1. Resolver usuario y autorId (usuarios.id -> email -> fallback autores.id)
     let autorId = null;
+    let usuarioRow = null;
 
-    const userRes = await client.query(
-      'SELECT id, nombre FROM public.usuarios WHERE id = $1',
-      [numericUserId]
-    );
+    if (hasValidUserId) {
+      const userRes = await client.query(
+        'SELECT id, nombre, email FROM public.usuarios WHERE id = $1',
+        [numericUserId]
+      );
+      if (userRes.rowCount > 0) {
+        usuarioRow = userRes.rows[0];
+      }
+    }
 
-    if (userRes.rowCount > 0) {
+    if (!usuarioRow && normalizedEmail) {
+      const byEmailRes = await client.query(
+        'SELECT id, nombre, email FROM public.usuarios WHERE LOWER(email) = $1',
+        [normalizedEmail]
+      );
+      if (byEmailRes.rowCount > 0) {
+        usuarioRow = byEmailRes.rows[0];
+      }
+    }
+
+    if (usuarioRow) {
       const autorRes = await client.query(
         'SELECT id FROM public.autores WHERE usuario_id = $1',
-        [numericUserId]
+        [usuarioRow.id]
       );
 
       if (autorRes.rowCount > 0) {
@@ -652,25 +670,28 @@ router.post('/guardar-version', async (req, res) => {
       } else {
         const nuevoAutor = await client.query(
           'INSERT INTO public.autores (nombre, usuario_id) VALUES ($1, $2) RETURNING id',
-          [userRes.rows[0].nombre || `Usuario ${numericUserId}`, numericUserId]
+          [usuarioRow.nombre || `Usuario ${usuarioRow.id}`, usuarioRow.id]
         );
         autorId = nuevoAutor.rows[0].id;
       }
-    } else {
+    } else if (hasValidUserId) {
       const autorByIdRes = await client.query(
         'SELECT id FROM public.autores WHERE id = $1',
         [numericUserId]
       );
-
       if (autorByIdRes.rowCount === 0) {
         await client.query('ROLLBACK');
         return res.status(404).json({ error: 'Usuario o autor no encontrado' });
       }
       autorId = autorByIdRes.rows[0].id;
+    } else {
+      await client.query('ROLLBACK');
+      return res.status(404).json({ error: 'Usuario o autor no encontrado' });
     }
 
     // 2. Crear o actualizar poema
-    const parsedId = rawId !== null && rawId !== undefined && rawId !== '' ? Number(rawId) : null;
+    const parsedId =
+      rawId !== null && rawId !== undefined && rawId !== '' ? Number(rawId) : null;
     let targetPoemId = Number.isInteger(parsedId) && parsedId > 0 ? parsedId : null;
     let estadoActual = 'borrador';
 
@@ -745,7 +766,7 @@ router.post('/guardar-version', async (req, res) => {
       poemId: targetPoemId,
       poemaId: targetPoemId,
       autorId,
-      userId: numericUserId,
+      userId: usuarioRow?.id ?? (hasValidUserId ? numericUserId : null),
       titulo: tituloFinal,
       estado: estadoActual,
       savedVersion: versionInsert.rows[0],
@@ -763,7 +784,6 @@ router.post('/guardar-version', async (req, res) => {
     if (client) client.release();
   }
 });
-
 // --- RUTA /:poemId/versiones ---
 // Query: ?userId=...
 router.get('/:poemId/versiones', async (req, res) => {
