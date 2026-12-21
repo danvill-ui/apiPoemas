@@ -5,13 +5,15 @@ const app = express();
 const port = process.env.PORT || 4000;
 
 // Orígenes permitidos (local + producción + variables de entorno)
+// Normaliza envOrigins quitando barras finales por si acaso
 const envOrigins = (process.env.CORS_ORIGINS || '')
   .split(',')
-  .map((o) => o.trim())
+  .map((o) => o.trim().replace(/\/+$/, ''))
   .filter(Boolean);
 
 const allowedOrigins = [
   'http://localhost:3000',
+  'http://127.0.0.1:3000',
   'https://orfeo.io',
   'https://www.orfeo.io',
   ...envOrigins,
