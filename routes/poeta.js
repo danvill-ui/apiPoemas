@@ -173,7 +173,7 @@ router.delete('/:id', async (req, res) => {
   }
 });
 
-// Obtener todos los poemas de un autor (con 1 verso aleatorio, métrica y temas)
+// Obtener todos los poemas de un autor (métrica y temas relacionales, sin sorteo de versos)
 router.get('/:autorId/poemas', async (req, res) => {
   const { autorId } = req.params;
   try {
@@ -201,16 +201,7 @@ router.get('/:autorId/poemas', async (req, res) => {
             WHERE pt.poema_id = p.id
           ),
           '[]'::jsonb
-        ) AS temas_clave,
-        (
-          SELECT v.contenido
-          FROM public.estrofas e
-          JOIN public.versos v ON v.estrofa_id = e.id
-          WHERE e.poema_id = p.id
-            AND COALESCE(BTRIM(v.contenido), '') <> ''
-          ORDER BY RANDOM()
-          LIMIT 1
-        ) AS verso_aleatorio
+        ) AS temas_clave
       FROM public.poemas p
       LEFT JOIN public.tipos_rima tr
         ON tr.id::text = p.forma_metrica::text
