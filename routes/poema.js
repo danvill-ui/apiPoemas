@@ -50,7 +50,10 @@ router.get('/search', async (req, res) => {
 
       palabras.forEach((palabra) => {
         subCondicionesQuery.push(
-          `LOWER(public.unaccent(CAST(p.texto_busqueda AS TEXT))) ILIKE LOWER(public.unaccent(CAST($${paramIndex} AS TEXT)))`
+          `(
+            LOWER(public.unaccent(COALESCE(p.texto_busqueda::text, ''))) ILIKE LOWER(public.unaccent($${paramIndex}::text))
+            OR LOWER(public.unaccent(COALESCE(p.titulo::text, ''))) ILIKE LOWER(public.unaccent($${paramIndex}::text))
+          )`
         );
         params.push(`%${palabra}%`);
         paramIndex++;
@@ -58,7 +61,6 @@ router.get('/search', async (req, res) => {
 
       condiciones.push(`(${subCondicionesQuery.join(' AND ')})`);
     }
-
     if (temasFiltro.length > 0) {
       temasFiltro.forEach((tema) => {
         condiciones.push(`EXISTS (
