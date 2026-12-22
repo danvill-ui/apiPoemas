@@ -173,7 +173,7 @@ router.delete('/:id', async (req, res) => {
   }
 });
 
-// Obtener todos los poemas de un autor (con 2 versos interiores seguidos, métrica y temas)
+// Obtener todos los poemas de un autor (con 1 verso aleatorio, métrica y temas)
 router.get('/:autorId/poemas', async (req, res) => {
   const { autorId } = req.params;
   try {
@@ -202,40 +202,18 @@ router.get('/:autorId/poemas', async (req, res) => {
           ),
           '[]'::jsonb
         ) AS temas_clave,
-        COALESCE(v_rand.versos, '[]'::jsonb) AS versos_aleatorios
+        (
+          SELECT v.contenido
+          FROM public.estrofas e
+          JOIN public.versos v ON v.estrofa_id = e.id
+          WHERE e.poema_id = p.id
+            AND COALESCE(BTRIM(v.contenido), '') <> ''
+          ORDER BY RANDOM()
+          LIMIT 1
+        ) AS verso_aleatorio
       FROM public.poemas p
       LEFT JOIN public.tipos_rima tr
         ON tr.id::text = p.forma_metrica::text
-      LEFT JOIN LATERAL (
-        WITH versos_numerados AS (
-          SELECT
-            v.estrofa_id,
-            v.contenido,
-            ROW_NUMBER() OVER (PARTITION BY v.estrofa_id ORDER BY v.numero ASC, v.id ASC) AS rn,
-            COUNT(*) OVER (PARTITION BY v.estrofa_id) AS total_en_estrofa
-          FROM public.versos v
-          JOIN public.estrofas e ON v.estrofa_id = e.id
-          WHERE e.poema_id = p.id
-            AND COALESCE(BTRIM(v.contenido), '') <> ''
-        ),
-        pareja_elegida AS (
-          SELECT v1.estrofa_id, v1.rn
-          FROM versos_numerados v1
-          JOIN versos_numerados v2
-            ON v2.estrofa_id = v1.estrofa_id
-           AND v2.rn = v1.rn + 1
-          WHERE v1.total_en_estrofa >= 4
-            AND v1.rn > 1
-            AND v2.rn < v1.total_en_estrofa
-          ORDER BY RANDOM()
-          LIMIT 1
-        )
-        SELECT jsonb_agg(vn.contenido ORDER BY vn.rn ASC) AS versos
-        FROM pareja_elegida pe
-        JOIN versos_numerados vn
-          ON vn.estrofa_id = pe.estrofa_id
-         AND vn.rn IN (pe.rn, pe.rn + 1)
-      ) v_rand ON true
       WHERE p.autor_id = $1
       ORDER BY p.fecha_creacion DESC;
     `;
