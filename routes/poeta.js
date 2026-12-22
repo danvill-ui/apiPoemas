@@ -1,4 +1,3 @@
-
 const express = require('express');
 const router = express.Router();
 const pool = require('../db/connection');
@@ -67,6 +66,7 @@ router.get('/top/destacados', async (req, res) => {
     res.status(500).json({ error: 'Error al obtener autores destacados' });
   }
 });
+
 // Obtener todos los autores con nombre de país
 router.get('/', async (req, res) => {
   try {
@@ -173,14 +173,73 @@ router.delete('/:id', async (req, res) => {
   }
 });
 
-// Obtener todos los poemas de un autor
+// Obtener todos los poemas de un autor (con 2 versos interiores seguidos, métrica y temas)
 router.get('/:autorId/poemas', async (req, res) => {
   const { autorId } = req.params;
   try {
-    const result = await pool.query(
-      'SELECT id, titulo, eco, katarsis, transgresion, temas_clave FROM poemas WHERE autor_id = $1 ORDER BY fecha_creacion DESC',
-      [autorId]
-    );
+    const query = `
+      SELECT
+        p.id,
+        p.titulo,
+        p.eco,
+        p.katarsis,
+        p.transgresion,
+        p.forma_metrica AS forma_metrica_id,
+        CASE
+          WHEN tr.id IS NOT NULL THEN jsonb_build_object(
+            'id', tr.id,
+            'nombre', tr.nombre,
+            'estructura', tr.esquema_rima
+          )
+          ELSE NULL
+        END AS forma_metrica,
+        COALESCE(
+          (
+            SELECT jsonb_agg(t.nombre ORDER BY t.nombre)
+            FROM public.poema_temas pt
+            JOIN public.temas t ON t.id = pt.tema_id
+            WHERE pt.poema_id = p.id
+          ),
+          '[]'::jsonb
+        ) AS temas_clave,
+        COALESCE(v_rand.versos, '[]'::jsonb) AS versos_aleatorios
+      FROM public.poemas p
+      LEFT JOIN public.tipos_rima tr
+        ON tr.id::text = p.forma_metrica::text
+      LEFT JOIN LATERAL (
+        WITH versos_numerados AS (
+          SELECT
+            v.estrofa_id,
+            v.contenido,
+            ROW_NUMBER() OVER (PARTITION BY v.estrofa_id ORDER BY v.numero ASC, v.id ASC) AS rn,
+            COUNT(*) OVER (PARTITION BY v.estrofa_id) AS total_en_estrofa
+          FROM public.versos v
+          JOIN public.estrofas e ON v.estrofa_id = e.id
+          WHERE e.poema_id = p.id
+            AND COALESCE(BTRIM(v.contenido), '') <> ''
+        ),
+        pareja_elegida AS (
+          SELECT v1.estrofa_id, v1.rn
+          FROM versos_numerados v1
+          JOIN versos_numerados v2
+            ON v2.estrofa_id = v1.estrofa_id
+           AND v2.rn = v1.rn + 1
+          WHERE v1.total_en_estrofa >= 4
+            AND v1.rn > 1
+            AND v2.rn < v1.total_en_estrofa
+          ORDER BY RANDOM()
+          LIMIT 1
+        )
+        SELECT jsonb_agg(vn.contenido ORDER BY vn.rn ASC) AS versos
+        FROM pareja_elegida pe
+        JOIN versos_numerados vn
+          ON vn.estrofa_id = pe.estrofa_id
+         AND vn.rn IN (pe.rn, pe.rn + 1)
+      ) v_rand ON true
+      WHERE p.autor_id = $1
+      ORDER BY p.fecha_creacion DESC;
+    `;
+    const result = await pool.query(query, [autorId]);
     res.json(result.rows);
   } catch (err) {
     console.error('Error al obtener poemas del autor:', err);
@@ -188,15 +247,17 @@ router.get('/:autorId/poemas', async (req, res) => {
   }
 });
 
-// Obtener los temas únicos de los poemas de un autor
+// Obtener los temas únicos de los poemas de un autor desde el catálogo relacional
 router.get('/:autorId/temas', async (req, res) => {
   const { autorId } = req.params;
   try {
     const query = `
-      SELECT DISTINCT TRIM(LOWER(tema)) AS tema
-      FROM poemas,
-      LATERAL jsonb_array_elements_text(temas_clave) AS tema
-      WHERE autor_id = $1 AND temas_clave IS NOT NULL
+      SELECT DISTINCT LOWER(BTRIM(t.nombre)) AS tema
+      FROM public.poemas p
+      JOIN public.poema_temas pt ON pt.poema_id = p.id
+      JOIN public.temas t ON t.id = pt.tema_id
+      WHERE p.autor_id = $1
+        AND COALESCE(BTRIM(t.nombre), '') <> ''
       ORDER BY tema ASC;
     `;
     const result = await pool.query(query, [autorId]);

@@ -182,10 +182,34 @@ router.get('/:id', async (req, res) => {
         client = await pool.connect();
 
         // 1. Obtenemos la información general del poema
-        const poemaResult = await client.query(
-            'SELECT id, titulo, transgresion, eco, katarsis, temas_clave, forma_metrica FROM poemas WHERE id = $1',
-            [poemaId]
-        );
+const poemaIdNum = Number(poemaId);
+if (!Number.isInteger(poemaIdNum) || poemaIdNum <= 0) {
+  return res.status(400).json({ error: 'ID de poema inválido' });
+}
+
+const poemaResult = await client.query(
+  `SELECT
+     p.id,
+     p.titulo,
+     p.transgresion,
+     p.eco,
+     p.katarsis,
+     p.temas_clave,
+     p.forma_metrica AS forma_metrica_id,
+     CASE
+       WHEN tr.id IS NOT NULL THEN jsonb_build_object(
+         'id', tr.id,
+         'nombre', tr.nombre,
+         'estructura', tr.esquema_rima
+       )
+       ELSE NULL
+     END AS forma_metrica
+   FROM public.poemas p
+   LEFT JOIN public.tipos_rima tr
+     ON tr.id::text = p.forma_metrica::text
+   WHERE p.id = $1::bigint`,
+  [poemaIdNum]
+);
         if (poemaResult.rows.length === 0) {
             return res.status(404).json({ error: 'Poema no encontrado' });
         }
