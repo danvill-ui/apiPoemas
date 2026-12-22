@@ -2,31 +2,23 @@ const express = require('express');
 const router = express.Router();
 const pool = require('../db/connection'); // asegúrate que exporta Pool de pg
 const path = require('path');
-const fs = require('fs');
 const multer = require('multer');
 const bcrypt = require('bcryptjs'); // o 'bcrypt'
+const { createClient } = require('@supabase/supabase-js');
+const ALLOWED_MIME_TYPES = ['image/jpeg', 'image/png', 'image/svg+xml'];
+const SUPABASE_BUCKET = process.env.SUPABASE_AVATARS_BUCKET || 'avatares';
 
-const avatarsDir = path.join(__dirname, '..', 'uploads', 'avatar');
-fs.mkdirSync(avatarsDir, { recursive: true });
-
-const storage = multer.diskStorage({
-  destination: (_req, _file, cb) => cb(null, avatarsDir),
-  filename: (req, file, cb) => {
-    const ext = path.extname(file.originalname || '').toLowerCase();
-    const safeExt = ['.png', '.jpg', '.jpeg', '.webp', '.gif', '.svg'].includes(ext)
-      ? ext
-      : '.png';
-    const userId = req.body.usuario_id || 'anon';
-    cb(null, `autor-${userId}-${Date.now()}${safeExt}`);
-  },
-});
+const supabase =
+  process.env.SUPABASE_URL && process.env.SUPABASE_SERVICE_ROLE_KEY
+    ? createClient(process.env.SUPABASE_URL, process.env.SUPABASE_SERVICE_ROLE_KEY)
+    : null;
 
 const uploadAvatar = multer({
-  storage,
+  storage: multer.memoryStorage(),
   limits: { fileSize: 2 * 1024 * 1024 }, // 2 MB máx.
   fileFilter: (_req, file, cb) => {
-    if (!file.mimetype.startsWith('image/')) {
-      return cb(new Error('Solo se permiten archivos de imagen'));
+    if (!ALLOWED_MIME_TYPES.includes(file.mimetype)) {
+      return cb(new Error('Formato no permitido. Solo se permiten JPG, PNG y SVG'));
     }
     cb(null, true);
   },
@@ -134,7 +126,7 @@ router.put('/me/autor', async (req, res) => {
   }
 });
 
-// Subir avatar y guardar la URL en public.autores.imagen_url
+// Subir avatar a Supabase Storage y guardar la URL pública en public.autores.imagen_url
 router.post('/me/avatar', uploadAvatar.single('avatar'), async (req, res) => {
   const usuarioId = parseInt(req.body.usuario_id, 10);
   if (isNaN(usuarioId)) {
@@ -143,10 +135,43 @@ router.post('/me/avatar', uploadAvatar.single('avatar'), async (req, res) => {
   if (!req.file) {
     return res.status(400).json({ error: 'No se recibió ninguna imagen' });
   }
+  if (!supabase) {
+    return res.status(500).json({
+      error: 'Falta configurar SUPABASE_URL o SUPABASE_SERVICE_ROLE_KEY en el servidor',
+    });
+  }
 
-  const publicUrl = `${req.protocol}://${req.get('host')}/uploads/avatar/${req.file.filename}`;
+  const ext = path.extname(req.file.originalname || '').toLowerCase();
+  const safeExt = ['.png', '.jpg', '.jpeg', '.webp', '.gif', '.svg'].includes(ext)
+    ? ext
+    : '.png';
+  const objectPath = `autor-${usuarioId}-${Date.now()}${safeExt}`;
 
   try {
+    const { error: uploadError } = await supabase.storage
+      .from(SUPABASE_BUCKET)
+      .upload(objectPath, req.file.buffer, {
+        contentType: req.file.mimetype,
+        upsert: true,
+      });
+
+    if (uploadError) {
+      console.error('Error subiendo avatar a Supabase Storage:', uploadError);
+      return res.status(500).json({
+        error: 'No se pudo subir la imagen a Storage',
+        detalle: uploadError.message,
+      });
+    }
+
+    const { data: urlData } = supabase.storage
+      .from(SUPABASE_BUCKET)
+      .getPublicUrl(objectPath);
+
+    const publicUrl = urlData?.publicUrl;
+    if (!publicUrl) {
+      return res.status(500).json({ error: 'No se pudo obtener la URL pública del avatar' });
+    }
+
     const result = await pool.query(
       `
         INSERT INTO public.autores (usuario_id, nombre, imagen_url)
@@ -200,8 +225,6 @@ router.get('/:id', async (req, res) => {
 });
 
 // Login de usuario
-
-
 router.post('/login', async (req, res) => {
   const email = typeof req.body?.email === 'string'
     ? req.body.email.trim().toLowerCase()
@@ -264,8 +287,6 @@ router.post('/login', async (req, res) => {
   }
 });
 
-
-
 router.post('/register', async (req, res) => {
   const reqId = `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
 
@@ -303,8 +324,6 @@ router.post('/register', async (req, res) => {
       hashPrefix: passwordHash.slice(0, 7),
     });
 
-    // Si tu columna `password` en PG es NOT NULL y no quieres guardar texto plano,
-    // prueba temporalmente con passwordHash o null según tu esquema.
     const result = await pool.query(insertQuery, [
       nombreFinal,
       email,
@@ -353,7 +372,6 @@ router.post('/register', async (req, res) => {
     return res.status(500).json({
       error: 'Error al registrar usuario',
       reqId,
-      // Quita debug cuando encuentres el fallo
       debug: process.env.NODE_ENV !== 'production' ? err?.message : undefined,
     });
   }
