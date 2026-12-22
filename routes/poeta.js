@@ -175,7 +175,11 @@ router.delete('/:id', async (req, res) => {
 
 // Obtener todos los poemas de un autor (métrica y temas relacionales, sin sorteo de versos)
 router.get('/:autorId/poemas', async (req, res) => {
-  const { autorId } = req.params;
+  const autorId = Number(req.params.autorId);
+  if (!Number.isInteger(autorId) || autorId <= 0) {
+    return res.status(400).json({ error: 'ID de autor inválido' });
+  }
+
   try {
     const query = `
       SELECT
@@ -184,7 +188,8 @@ router.get('/:autorId/poemas', async (req, res) => {
         p.eco,
         p.katarsis,
         p.transgresion,
-        p.forma_metrica AS forma_metrica_id,
+        p.tipo_rima_id,
+        p.forma_metrica AS forma_metrica_texto,
         CASE
           WHEN tr.id IS NOT NULL THEN jsonb_build_object(
             'id', tr.id,
@@ -204,14 +209,14 @@ router.get('/:autorId/poemas', async (req, res) => {
         ) AS temas_clave
       FROM public.poemas p
       LEFT JOIN public.tipos_rima tr
-        ON tr.id::text = p.forma_metrica::text
+        ON tr.id = p.tipo_rima_id
       WHERE p.autor_id = $1
-      ORDER BY p.fecha_creacion DESC;
+      ORDER BY p.fecha_creacion DESC NULLS LAST, p.id DESC;
     `;
     const result = await pool.query(query, [autorId]);
     res.json(result.rows);
   } catch (err) {
-    console.error('Error al obtener poemas del autor:', err);
+    console.error('Error al obtener poemas del autor:', err.code, err.message);
     res.status(500).json({ error: 'Error al obtener lista de poemas' });
   }
 });
