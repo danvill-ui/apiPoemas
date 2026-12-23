@@ -399,18 +399,26 @@ router.get('/:id/autor', async (req, res) => {
 
 // --- RUTA /:id/relacionados ---
 router.get('/:id/relacionados', async (req, res) => {
-  const poemaId = parseInt(req.params.id, 10);
-
+  const poemaId = Number.parseInt(req.params.id, 10);
   if (Number.isNaN(poemaId)) {
     return res.status(400).json({ error: 'ID de poema inválido' });
   }
+
+  const parsedLimit = Number.parseInt(req.query.limit, 10);
+  const parsedDistance = Number.parseFloat(req.query.distance);
+
+  const limit = Number.isNaN(parsedLimit) ? 12 : Math.min(Math.max(parsedLimit, 1), 100);
+  const distance = Number.isNaN(parsedDistance) ? 3 : Math.max(parsedDistance, 0);
 
   let client;
   try {
     client = await pool.connect();
   } catch (connErr) {
     console.error('❌ Error crítico al conectar con PostgreSQL:', connErr.message);
-    return res.status(500).json({ error: 'Error de conexión con la base de datos', detalle: connErr.message });
+    return res.status(500).json({
+      error: 'Error de conexión con la base de datos',
+      detalle: connErr.message,
+    });
   }
 
   try {
@@ -425,28 +433,45 @@ router.get('/:id/relacionados', async (req, res) => {
     const { eco, transgresion, katarsis } = actualRes.rows[0];
 
     const query = `
-      SELECT
-        p.id AS poema_id,
-        p.titulo AS titulo_poema,
-        a.nombre AS autor_nombre,
-        a.imagen_url AS autor_imagen,
-        '/poema/' || p.id AS enlace_poema,
-        p.eco,
-        p.transgresion,
-        p.katarsis,
-        (ABS(p.eco - $2) + ABS(p.transgresion - $3) + ABS(p.katarsis - $4)) AS distancia_emocional
-      FROM public.poemas p
-      LEFT JOIN public.autores a ON p.autor_id = a.id
-      WHERE p.id != $1
-      ORDER BY distancia_emocional ASC, RANDOM()
-      LIMIT 12;
+      WITH poemas_con_distancia AS (
+        SELECT
+          p.id AS poema_id,
+          p.titulo AS titulo_poema,
+          a.nombre AS autor_nombre,
+          a.imagen_url AS autor_imagen,
+          '/poema/' || p.id AS enlace_poema,
+          p.eco,
+          p.transgresion,
+          p.katarsis,
+          (
+            ABS(COALESCE(p.eco, 0) - COALESCE($2, 0)) +
+            ABS(COALESCE(p.transgresion, 0) - COALESCE($3, 0)) +
+            ABS(COALESCE(p.katarsis, 0) - COALESCE($4, 0))
+          ) AS distancia_emocional
+        FROM public.poemas p
+        LEFT JOIN public.autores a ON p.autor_id = a.id
+        WHERE p.id != $1
+      )
+      SELECT *
+      FROM poemas_con_distancia
+      WHERE distancia_emocional <= $5
+      ORDER BY distancia_emocional ASC, poema_id ASC
+      LIMIT $6;
     `;
 
-    const result = await client.query(query, [poemaId, eco, transgresion, katarsis]);
-    res.json(result.rows);
+    const result = await client.query(query, [
+      poemaId,
+      eco,
+      transgresion,
+      katarsis,
+      distance,
+      limit,
+    ]);
+
+    return res.json(result.rows);
   } catch (err) {
     console.error('🔥 Error en relacionados:', err.message);
-    res.status(500).json({ error: 'Error interno', detalle: err.message });
+    return res.status(500).json({ error: 'Error interno', detalle: err.message });
   } finally {
     if (client) client.release();
   }
