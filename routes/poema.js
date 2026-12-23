@@ -99,10 +99,18 @@ router.get('/search', async (req, res) => {
       FROM public.poemas p
       LEFT JOIN public.autores a ON p.autor_id = a.id
       ${whereClause}
-      ORDER BY
-        ((COALESCE(p.eco, 0) + COALESCE(p.transgresion, 0) + COALESCE(p.katarsis, 0)) / 3.0) DESC,
-        a.fecha_fallecimiento ASC
-      LIMIT $${paramIndex} OFFSET $${paramIndex + 1};
+    ORDER BY
+  (
+    (COALESCE(p.eco, 0) + COALESCE(p.transgresion, 0) + COALESCE(p.katarsis, 0))
+    / NULLIF(
+        (CASE WHEN p.eco IS NOT NULL THEN 1 ELSE 0 END) +
+        (CASE WHEN p.transgresion IS NOT NULL THEN 1 ELSE 0 END) +
+        (CASE WHEN p.katarsis IS NOT NULL THEN 1 ELSE 0 END),
+        0
+      )
+  ) DESC NULLS LAST,
+  p.id ASC
+LIMIT $${paramIndex} OFFSET $${paramIndex + 1};
     `;
 
     const queryParams = [...params, limit, offset];
@@ -191,7 +199,7 @@ router.get('/:id/verso-aleatorio', async (req, res) => {
   }
 });
 
-// --- RUTA /:id (Sin N+1 en estrofas y versos) ---
+// --- RUTA /:id (Sin N+1 en estrofas y versos + match de forma_metrica como string) ---
 router.get('/:id', async (req, res) => {
   const poemaIdNum = Number(req.params.id);
   if (!Number.isInteger(poemaIdNum) || poemaIdNum <= 0) {
@@ -217,11 +225,20 @@ router.get('/:id', async (req, res) => {
              'nombre', tr.nombre,
              'estructura', tr.esquema_rima
            )
+           WHEN BTRIM(COALESCE(p.forma_metrica::text, '')) <> '' THEN jsonb_build_object(
+             'id', NULL,
+             'nombre', BTRIM(p.forma_metrica::text),
+             'estructura', NULL
+           )
            ELSE NULL
          END AS forma_metrica
        FROM public.poemas p
        LEFT JOIN public.tipos_rima tr
-         ON tr.id = p.tipo_rima_id
+         ON BTRIM(COALESCE(p.forma_metrica::text, '')) <> ''
+        AND (
+          tr.id::text = BTRIM(p.forma_metrica::text)
+          OR LOWER(public.unaccent(tr.nombre)) = LOWER(public.unaccent(BTRIM(p.forma_metrica::text)))
+        )
        WHERE p.id = $1::bigint`,
       [poemaIdNum]
     );
