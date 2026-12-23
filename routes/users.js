@@ -5,6 +5,7 @@ const path = require('path');
 const multer = require('multer');
 const bcrypt = require('bcryptjs'); // o 'bcrypt'
 const { createClient } = require('@supabase/supabase-js');
+
 const ALLOWED_MIME_TYPES = ['image/jpeg', 'image/png', 'image/svg+xml'];
 const SUPABASE_BUCKET = process.env.SUPABASE_AVATARS_BUCKET || 'avatares';
 
@@ -23,6 +24,11 @@ const uploadAvatar = multer({
     cb(null, true);
   },
 });
+
+function normalizarRol(rol) {
+  const limpio = String(rol || '').trim().toLowerCase();
+  return limpio === 'admin' ? 'admin' : 'usuario';
+}
 
 // Obtener ficha de autor vinculada al usuario
 router.get('/me/autor', async (req, res) => {
@@ -193,10 +199,13 @@ router.post('/me/avatar', uploadAvatar.single('avatar'), async (req, res) => {
   }
 });
 
-// Obtener todos los usuarios
+// Obtener todos los usuarios (sin exponer contraseñas)
 router.get('/', async (req, res) => {
   try {
-    const result = await pool.query('SELECT * FROM usuarios');
+    const result = await pool.query(
+      `SELECT id, nombre, email, COALESCE(rol, 'usuario') AS rol, auth_provider
+       FROM usuarios`
+    );
     res.json(result.rows);
   } catch (err) {
     console.error(err);
@@ -204,15 +213,20 @@ router.get('/', async (req, res) => {
   }
 });
 
-// Obtener usuario por ID
+// Obtener usuario por ID (sin exponer contraseñas)
 router.get('/:id', async (req, res) => {
-  const userId = parseInt(req.params.id);
+  const userId = parseInt(req.params.id, 10);
   if (isNaN(userId)) {
     return res.status(400).send('ID de usuario inválido');
   }
 
   try {
-    const result = await pool.query('SELECT * FROM usuarios WHERE id = $1', [userId]);
+    const result = await pool.query(
+      `SELECT id, nombre, email, COALESCE(rol, 'usuario') AS rol, auth_provider
+       FROM usuarios
+       WHERE id = $1`,
+      [userId]
+    );
     if (result.rows.length > 0) {
       res.json(result.rows[0]);
     } else {
@@ -244,6 +258,7 @@ router.post('/login', async (req, res) => {
         u.nombre AS user_nombre, 
         u.email,
         u.password,
+        COALESCE(u.rol, 'usuario') AS rol,
         a.id AS autor_id, 
         a.nombre AS autor_nombre,
         a.biografia
@@ -269,10 +284,13 @@ router.post('/login', async (req, res) => {
       return res.status(401).send('Credenciales inválidas');
     }
 
+    const rol = normalizarRol(row.rol);
+
     return res.json({
       id: row.user_id,
       name: row.user_nombre,
       email: row.email,
+      rol,
       autor: row.autor_id
         ? {
             id: row.autor_id,
@@ -315,7 +333,7 @@ router.post('/register', async (req, res) => {
     const insertQuery = `
       INSERT INTO public.usuarios (nombre, email, password, password_hash, auth_provider)
       VALUES ($1, $2, $3, $4, 'local')
-      RETURNING id, nombre, email, auth_provider
+      RETURNING id, nombre, email, auth_provider, COALESCE(rol, 'usuario') AS rol
     `;
 
     console.log(`[register ${reqId}] QUERY_START`, {
@@ -379,7 +397,10 @@ router.post('/register', async (req, res) => {
 
 // Login o Registro automático con Google
 router.post('/google-login', async (req, res) => {
-  const { email, name } = req.body;
+  const email = typeof req.body?.email === 'string'
+    ? req.body.email.trim().toLowerCase()
+    : '';
+  const name = req.body?.name;
 
   if (!email) {
     return res.status(400).json({ error: 'Email requerido' });
@@ -390,13 +411,15 @@ router.post('/google-login', async (req, res) => {
       SELECT 
         u.id AS user_id, 
         u.nombre AS user_nombre, 
-        u.email, 
+        u.email,
+        COALESCE(u.rol, 'usuario') AS rol,
         a.id AS autor_id, 
         a.nombre AS autor_nombre,
         a.biografia
       FROM usuarios u
       LEFT JOIN autores a ON a.usuario_id = u.id
-      WHERE u.email = $1
+      WHERE LOWER(TRIM(u.email)) = $1
+      LIMIT 1
     `;
     const existingUser = await pool.query(selectQuery, [email]);
 
@@ -406,24 +429,27 @@ router.post('/google-login', async (req, res) => {
         id: row.user_id,
         name: row.user_nombre,
         email: row.email,
-        autor: row.autor_id ? {
-          id: row.autor_id,
-          nombre: row.autor_nombre,
-          biografia: row.biografia
-        } : null
+        rol: normalizarRol(row.rol),
+        autor: row.autor_id
+          ? {
+              id: row.autor_id,
+              nombre: row.autor_nombre,
+              biografia: row.biografia,
+            }
+          : null,
       });
     }
 
     const dummyPassword = `google_oauth_${Date.now()}`;
     const insertQuery = `
-      INSERT INTO usuarios (nombre, email, password) 
-      VALUES ($1, $2, $3) 
-      RETURNING id, nombre, email
+      INSERT INTO usuarios (nombre, email, password, auth_provider) 
+      VALUES ($1, $2, $3, 'google') 
+      RETURNING id, nombre, email, COALESCE(rol, 'usuario') AS rol
     `;
     const newUserResult = await pool.query(insertQuery, [
       name || email.split('@')[0],
       email,
-      dummyPassword
+      dummyPassword,
     ]);
 
     const newUser = newUserResult.rows[0];
@@ -432,9 +458,9 @@ router.post('/google-login', async (req, res) => {
       id: newUser.id,
       name: newUser.nombre,
       email: newUser.email,
-      autor: null
+      rol: normalizarRol(newUser.rol),
+      autor: null,
     });
-
   } catch (err) {
     console.error('Error en /google-login:', err);
     res.status(500).json({ error: 'Error interno al sincronizar con Google' });
