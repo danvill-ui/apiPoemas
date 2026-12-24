@@ -170,6 +170,19 @@ router.get('/search', async (req, res) => {
       LEFT JOIN public.autores a ON p.autor_id = a.id
       ${whereClause}
     ORDER BY
+  -- 1º Penaliza poemas sin métricas válidas o con las 3 métricas en 0 (0 = normal, 1 = penalizado)
+  CASE
+    WHEN (
+      (CASE WHEN p.eco IS NOT NULL THEN 1 ELSE 0 END) +
+      (CASE WHEN p.transgresion IS NOT NULL THEN 1 ELSE 0 END) +
+      (CASE WHEN p.katarsis IS NOT NULL THEN 1 ELSE 0 END)
+    ) = 0 THEN 1
+    WHEN COALESCE(p.eco, 0) = 0
+     AND COALESCE(p.transgresion, 0) = 0
+     AND COALESCE(p.katarsis, 0) = 0 THEN 1
+    ELSE 0
+  END ASC,
+  -- 2º Media aritmética de métricas disponibles (DESC)
   (
     (COALESCE(p.eco, 0) + COALESCE(p.transgresion, 0) + COALESCE(p.katarsis, 0))
     / NULLIF(
@@ -179,6 +192,9 @@ router.get('/search', async (req, res) => {
         0
       )
   ) DESC NULLS LAST,
+  -- 3º Fecha de fallecimiento del autor más antigua (ASC)
+  a.fecha_fallecimiento ASC NULLS LAST,
+  -- 4º Desempate determinista
   p.id ASC
 LIMIT $${paramIndex} OFFSET $${paramIndex + 1};
     `;
