@@ -423,6 +423,15 @@ router.post('/:id/score-and-save', async (req, res, next) => {
       });
     }
 
+    console.log('[score-and-save]', {
+  id: req.params.id,
+  dryRun,
+  origin: req.headers.origin || null,
+  version_id: data?.version_id ?? null,
+  titulo: data?.titulo ?? null,
+  persisted: data?.persisted ?? null,
+});
+
     return res.json(data);
   } catch (err) {
     if (err.statusCode) {
