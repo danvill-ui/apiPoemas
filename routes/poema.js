@@ -400,30 +400,38 @@ router.post('/:id/score-and-save', async (req, res, next) => {
     }
 
     const dryRun = Boolean(req.body && req.body.dry_run);
-    const data = await poemaScoreService.scoreById(pool, poemId, { save: !dryRun });
+    const check = req.query.check === '1';
+
+    const data = await poemaScoreService.scoreById(pool, poemId, {
+      save: !dryRun,
+      debugDb: check,
+    });
 
     console.log('[score-and-save]', {
       id: poemId,
       dryRun,
+      check,
       origin: req.headers.origin || null,
       referer: req.headers.referer || null,
       version_id: data?.version_id ?? null,
       titulo: data?.titulo ?? null,
       persisted: data?.persisted ?? null,
+      returning_xmin: data?.db_debug?.returning_xmin ?? null,
     });
 
-    if (req.query.check === '1') {
+    if (check) {
       const checkRes = await pool.query(
         `
         SELECT
           current_database() AS db,
           current_user AS usr,
           current_schema() AS schema,
+          pg_backend_pid() AS pid,
           pg_current_xact_id_if_assigned()::text AS xid,
           (
             SELECT row_to_json(p)
             FROM (
-              SELECT id, titulo, version_publicada_id, eco, transgresion, katarsis
+              SELECT id, titulo, version_publicada_id, eco, transgresion, katarsis, xmin
               FROM public.poemas
               WHERE id = $1
             ) p

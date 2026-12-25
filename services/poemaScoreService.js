@@ -31,7 +31,22 @@ SET
   transgresion = $2,
   katarsis = $3
 WHERE id = $4
-RETURNING id, eco, transgresion, katarsis;
+RETURNING id, eco, transgresion, katarsis, xmin;
+`;
+
+const SQL_META_CONN = `
+SELECT
+  current_database() AS db,
+  current_user AS usr,
+  current_schema() AS schema,
+  pg_backend_pid() AS pid,
+  pg_current_xact_id_if_assigned()::text AS xid_in_tx;
+`;
+
+const SQL_READ_AFTER_COMMIT = `
+SELECT id, eco, transgresion, katarsis, xmin
+FROM public.poemas
+WHERE id = $1;
 `;
 
 function toDbInt(value, { min = 0, max = 100 } = {}) {
@@ -50,7 +65,7 @@ class PoemaScoreService {
     this.scorer = instance;
   }
 
-  async scoreById(pool, poemaId, { save = false } = {}) {
+  async scoreById(pool, poemaId, { save = false, debugDb = false } = {}) {
     const id = Number.parseInt(poemaId, 10);
     if (!Number.isInteger(id) || id <= 0) {
       const err = new Error('ID de poema inválido');
@@ -86,10 +101,13 @@ class PoemaScoreService {
       const katarsisDb = toDbInt(prediction.katarsis, { min: clipMin, max: clipMax });
 
       let persisted = null;
+      let dbDebug = null;
 
       if (save) {
         await client.query('BEGIN');
         inTx = true;
+
+        const metaBefore = debugDb ? (await client.query(SQL_META_CONN)).rows[0] : null;
 
         const updateRes = await client.query(SQL_UPDATE_SCORES, [
           ecoDb,
@@ -108,10 +126,21 @@ class PoemaScoreService {
 
         await client.query('COMMIT');
         inTx = false;
-        persisted = updateRes.rows[0];
+
+        const { xmin, ...persistedRow } = updateRes.rows[0];
+        persisted = persistedRow;
+
+        if (debugDb) {
+          const afterRes = await client.query(SQL_READ_AFTER_COMMIT, [id]);
+          dbDebug = {
+            meta_before: metaBefore,
+            returning_xmin: String(xmin),
+            row_after_commit: afterRes.rows[0] || null,
+          };
+        }
       }
 
-      return {
+      const response = {
         id,
         version_id: rows[0].version_id ?? null,
         titulo: rows[0].titulo,
@@ -129,6 +158,12 @@ class PoemaScoreService {
         model_file: prediction.model_file,
         clip_range: prediction.clip_range,
       };
+
+      if (debugDb) {
+        response.db_debug = dbDebug;
+      }
+
+      return response;
     } catch (err) {
       if (inTx) {
         try {
