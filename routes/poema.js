@@ -394,8 +394,23 @@ router.get('/:id/score', async (req, res, next) => {
 // --- RUTA /:id/score-and-save (calcula y persiste en public.poemas) ---
 router.post('/:id/score-and-save', async (req, res, next) => {
   try {
+    const poemId = Number.parseInt(req.params.id, 10);
+    if (!Number.isInteger(poemId) || poemId <= 0) {
+      return res.status(400).json({ error: 'ID de poema inválido' });
+    }
+
     const dryRun = Boolean(req.body && req.body.dry_run);
-    const data = await poemaScoreService.scoreById(pool, req.params.id, { save: !dryRun });
+    const data = await poemaScoreService.scoreById(pool, poemId, { save: !dryRun });
+
+    console.log('[score-and-save]', {
+      id: poemId,
+      dryRun,
+      origin: req.headers.origin || null,
+      referer: req.headers.referer || null,
+      version_id: data?.version_id ?? null,
+      titulo: data?.titulo ?? null,
+      persisted: data?.persisted ?? null,
+    });
 
     if (req.query.check === '1') {
       const checkRes = await pool.query(
@@ -408,29 +423,25 @@ router.post('/:id/score-and-save', async (req, res, next) => {
           (
             SELECT row_to_json(p)
             FROM (
-              SELECT id, eco, transgresion, katarsis
+              SELECT id, titulo, version_publicada_id, eco, transgresion, katarsis
               FROM public.poemas
               WHERE id = $1
             ) p
           ) AS row_after
         `,
-        [req.params.id]
+        [poemId]
       );
 
+      res.set('Cache-Control', 'no-store');
       return res.json({
         ...data,
-        _check: checkRes.rows[0] ?? null,
+        _check: {
+          ...(checkRes.rows[0] ?? null),
+          origin: req.headers.origin || null,
+          referer: req.headers.referer || null,
+        },
       });
     }
-
-    console.log('[score-and-save]', {
-  id: req.params.id,
-  dryRun,
-  origin: req.headers.origin || null,
-  version_id: data?.version_id ?? null,
-  titulo: data?.titulo ?? null,
-  persisted: data?.persisted ?? null,
-});
 
     return res.json(data);
   } catch (err) {
@@ -438,6 +449,7 @@ router.post('/:id/score-and-save', async (req, res, next) => {
       return res.status(err.statusCode).json({ error: err.message });
     }
     if (req.query.check === '1') {
+      res.set('Cache-Control', 'no-store');
       return res.status(500).json({
         error: 'Error interno del servidor',
         debug_message: err.message,
