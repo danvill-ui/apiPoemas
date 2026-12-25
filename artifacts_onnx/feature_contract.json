@@ -1,0 +1,33 @@
+{
+  "model_file": "orfeo_clasico_rae_v2.onnx",
+  "input_name": "features",
+  "input_shape": [
+    null,
+    13
+  ],
+  "output_name": "variable",
+  "targets": [
+    "eco",
+    "transgresion",
+    "katarsis"
+  ],
+  "clip_range": [
+    0.0,
+    100.0
+  ],
+  "feature_names": [
+    "chars",
+    "words",
+    "verses",
+    "stanzas",
+    "avg_chars_per_verse",
+    "short_verse_ratio",
+    "lexical_diversity",
+    "exclamation_density",
+    "question_density",
+    "punctuation_density",
+    "uppercase_ratio",
+    "avg_syllables_per_word",
+    "ending_echo_ratio"
+  ]
+}

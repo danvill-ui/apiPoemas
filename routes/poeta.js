@@ -174,6 +174,7 @@ router.delete('/:id', async (req, res) => {
 });
 
 // Obtener todos los poemas de un autor (métrica y temas relacionales, sin sorteo de versos)
+// Obtener todos los poemas de un autor (métrica y temas relacionales, sin sorteo de versos)
 router.get('/:autorId/poemas', async (req, res) => {
   const autorId = Number(req.params.autorId);
   if (!Number.isInteger(autorId) || autorId <= 0) {
@@ -188,6 +189,14 @@ router.get('/:autorId/poemas', async (req, res) => {
         p.eco,
         p.katarsis,
         p.transgresion,
+        ROUND(
+          (
+            COALESCE(p.eco, 0) +
+            COALESCE(p.transgresion, 0) +
+            COALESCE(p.katarsis, 0)
+          ) / 3.0,
+          2
+        ) AS media_emocional,
         p.tipo_rima_id,
         p.forma_metrica AS forma_metrica_texto,
         CASE
@@ -211,7 +220,13 @@ router.get('/:autorId/poemas', async (req, res) => {
       LEFT JOIN public.tipos_rima tr
         ON tr.id = p.tipo_rima_id
       WHERE p.autor_id = $1
-      ORDER BY p.fecha_creacion DESC NULLS LAST, p.id DESC;
+      ORDER BY
+        (
+          COALESCE(p.eco, 0) +
+          COALESCE(p.transgresion, 0) +
+          COALESCE(p.katarsis, 0)
+        ) / 3.0 DESC NULLS LAST,
+        p.id DESC;
     `;
     const result = await pool.query(query, [autorId]);
     res.json(result.rows);

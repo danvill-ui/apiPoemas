@@ -3,6 +3,9 @@ const path = require('path');
 const router = express.Router();
 const pool = require('../db/connection');
 const { obtenerVersoAleatorio } = require('../services/versoService');
+//const { PoemaScoreService } = require('../services/onnxScorer');
+const { PoemaScoreService } = require('../services/poemaScoreService');
+const poemaScoreService = new PoemaScoreService();
 
 // Variable global para mantener el modelo cargado en memoria
 let orfeoPipeline = null;
@@ -373,6 +376,33 @@ router.get('/:id', async (req, res) => {
     res.status(500).json({ error: 'Error interno', detalle: err.message });
   } finally {
     if (client) client.release();
+  }
+});
+
+// --- RUTA /:id/score (solo cálculo ONNX, sin escribir en BD) ---
+router.get('/:id/score', async (req, res, next) => {
+  try {
+    const data = await poemaScoreService.scoreById(pool, req.params.id, { save: false });
+    return res.json(data);
+  } catch (err) {
+    if (err.statusCode) {
+      return res.status(err.statusCode).json({ error: err.message });
+    }
+    return next(err);
+  }
+});
+
+// --- RUTA /:id/score-and-save (calcula y persiste en public.poemas) ---
+router.post('/:id/score-and-save', async (req, res, next) => {
+  try {
+    const dryRun = Boolean(req.body && req.body.dry_run);
+    const data = await poemaScoreService.scoreById(pool, req.params.id, { save: !dryRun });
+    return res.json(data);
+  } catch (err) {
+    if (err.statusCode) {
+      return res.status(err.statusCode).json({ error: err.message });
+    }
+    return next(err);
   }
 });
 
