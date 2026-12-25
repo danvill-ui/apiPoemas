@@ -3,7 +3,6 @@ const path = require('path');
 const router = express.Router();
 const pool = require('../db/connection');
 const { obtenerVersoAleatorio } = require('../services/versoService');
-//const { PoemaScoreService } = require('../services/onnxScorer');
 const { PoemaScoreService } = require('../services/poemaScoreService');
 const poemaScoreService = new PoemaScoreService();
 
@@ -428,6 +427,14 @@ router.post('/:id/score-and-save', async (req, res, next) => {
   } catch (err) {
     if (err.statusCode) {
       return res.status(err.statusCode).json({ error: err.message });
+    }
+    if (req.query.check === '1') {
+      return res.status(500).json({
+        error: 'Error interno del servidor',
+        debug_message: err.message,
+        debug_code: err.code || null,
+        debug_stage: err.stage || null,
+      });
     }
     return next(err);
   }

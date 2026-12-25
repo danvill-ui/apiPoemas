@@ -1,6 +1,14 @@
 // db.js
 const path = require('path');
 require('dotenv').config({ path: path.resolve(__dirname, '../../.env') });
+console.log('[db.js]', {
+  nodeEnv: process.env.NODE_ENV,
+  host: process.env.HOSTDATABASE,
+  port: process.env.PORTDATABASE,
+  database: process.env.DATABASE,
+  user: process.env.USERDATABASE,
+  hasPass: Boolean(process.env.PASSDATABASE),
+});
 
 const { Pool } = require('pg');
 

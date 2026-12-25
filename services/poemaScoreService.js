@@ -1,36 +1,27 @@
 const { OrfeoOnnxScorer } = require('./onnxScorer');
 
 const SQL_POEMA_TEXTO = `
-WITH estrofas_armadas AS (
+WITH version_elegida AS (
   SELECT
-    e.poema_id,
-    e.id AS estrofa_id,
-    e.numero AS estrofa_numero,
-    STRING_AGG(
-      BTRIM(COALESCE(v.contenido, '')),
-      E'\\n'
-      ORDER BY v.numero ASC NULLS LAST, v.id ASC
-    ) FILTER (WHERE BTRIM(COALESCE(v.contenido, '')) <> '') AS texto_estrofa
-  FROM public.estrofas e
-  LEFT JOIN public.versos v ON v.estrofa_id = e.id
-  WHERE e.poema_id = $1
-  GROUP BY e.poema_id, e.id, e.numero
+    vp.id AS version_id,
+    vp.poema_id,
+    COALESCE(vp.contenido, '') AS texto
+  FROM public.versiones_poema vp
+  JOIN public.poemas p ON p.id = vp.poema_id
+  WHERE p.id = $1
+  ORDER BY
+    CASE WHEN p.version_publicada_id IS NOT NULL AND vp.id = p.version_publicada_id THEN 0 ELSE 1 END,
+    vp.id DESC
+  LIMIT 1
 )
 SELECT
   p.id,
   p.titulo,
-  COALESCE(
-    STRING_AGG(
-      ea.texto_estrofa,
-      E'\\n\\n'
-      ORDER BY ea.estrofa_numero ASC NULLS LAST, ea.estrofa_id ASC
-    ),
-    ''
-  ) AS texto
+  COALESCE(ve.texto, '') AS texto,
+  ve.version_id
 FROM public.poemas p
-LEFT JOIN estrofas_armadas ea ON ea.poema_id = p.id
-WHERE p.id = $1
-GROUP BY p.id, p.titulo;
+LEFT JOIN version_elegida ve ON ve.poema_id = p.id
+WHERE p.id = $1;
 `;
 
 const SQL_UPDATE_SCORES = `
@@ -80,7 +71,7 @@ class PoemaScoreService {
 
       const texto = rows[0].texto || '';
       if (!texto.trim()) {
-        const err = new Error(`Poema ${id} no tiene texto en estrofas/versos`);
+        const err = new Error(`Poema ${id} no tiene texto en versiones_poema`);
         err.statusCode = 422;
         throw err;
       }
@@ -107,13 +98,22 @@ class PoemaScoreService {
           id,
         ]);
 
+        if (updateRes.rowCount !== 1) {
+          const err = new Error(
+            `No se pudo persistir el poema ${id} (rowCount=${updateRes.rowCount})`
+          );
+          err.statusCode = 409;
+          throw err;
+        }
+
         await client.query('COMMIT');
         inTx = false;
-        persisted = updateRes.rows[0] || null;
+        persisted = updateRes.rows[0];
       }
 
       return {
         id,
+        version_id: rows[0].version_id ?? null,
         titulo: rows[0].titulo,
         saved: Boolean(save),
         eco: save ? ecoDb : prediction.eco,
