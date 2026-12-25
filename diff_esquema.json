@@ -1,0 +1,145 @@
+﻿{
+  "solo_en_local_columnas": [],
+  "solo_en_servidor_columnas": [],
+  "columnas_distintas": [
+    {
+      "columna": "poemas.transgresion",
+      "cambios": {
+        "data_type": {
+          "local": "integer",
+          "servidor": "double precision"
+        },
+        "udt_name": {
+          "local": "int4",
+          "servidor": "float8"
+        },
+        "numeric_precision": {
+          "local": 32,
+          "servidor": 53
+        },
+        "numeric_scale": {
+          "local": 0,
+          "servidor": null
+        }
+      }
+    },
+    {
+      "columna": "poemas.eco",
+      "cambios": {
+        "data_type": {
+          "local": "integer",
+          "servidor": "double precision"
+        },
+        "udt_name": {
+          "local": "int4",
+          "servidor": "float8"
+        },
+        "numeric_precision": {
+          "local": 32,
+          "servidor": 53
+        },
+        "numeric_scale": {
+          "local": 0,
+          "servidor": null
+        }
+      }
+    },
+    {
+      "columna": "poemas.katarsis",
+      "cambios": {
+        "data_type": {
+          "local": "integer",
+          "servidor": "double precision"
+        },
+        "udt_name": {
+          "local": "int4",
+          "servidor": "float8"
+        },
+        "numeric_precision": {
+          "local": 32,
+          "servidor": 53
+        },
+        "numeric_scale": {
+          "local": 0,
+          "servidor": null
+        }
+      }
+    },
+    {
+      "columna": "temas.slug",
+      "cambios": {
+        "is_nullable": {
+          "local": "NO",
+          "servidor": "YES"
+        }
+      }
+    },
+    {
+      "columna": "temas.creado_en",
+      "cambios": {
+        "is_nullable": {
+          "local": "NO",
+          "servidor": "YES"
+        }
+      }
+    }
+  ],
+  "solo_en_local_constraints": [
+    "autores.autores_id_not_null",
+    "autores.autores_nombre_not_null",
+    "colecciones.colecciones_id_not_null",
+    "colecciones.colecciones_nombre_not_null",
+    "diccionario_palabras.diccionario_palabras_id_not_null",
+    "diccionario_palabras.diccionario_palabras_texto_not_null",
+    "estrofas.estrofas_id_not_null",
+    "estrofas.estrofas_numero_not_null",
+    "estrofas.estrofas_poema_id_not_null",
+    "fallos_rae.fallos_rae_texto_not_null",
+    "mapa_conjugaciones.mapa_conjugaciones_forma_conjugada_not_null",
+    "nacionalidades.nacionalidades_codigo_wikidata_not_null",
+    "nacionalidades.nacionalidades_id_not_null",
+    "nacionalidades.nacionalidades_nombre_pais_not_null",
+    "palabras.palabras_id_not_null",
+    "palabras.palabras_numero_not_null",
+    "palabras.palabras_verso_id_not_null",
+    "poema_coleccion.poema_coleccion_coleccion_id_not_null",
+    "poema_coleccion.poema_coleccion_poema_id_not_null",
+    "poema_temas.poema_temas_poema_id_not_null",
+    "poema_temas.poema_temas_tema_id_fkey",
+    "poema_temas.poema_temas_tema_id_not_null",
+    "poema_usuario_metricas.poema_usuario_metricas_id_not_null",
+    "poema_usuario_metricas.poema_usuario_metricas_poema_id_not_null",
+    "poema_usuario_metricas.poema_usuario_metricas_user_id_not_null",
+    "poemas.poemas_estado_not_null",
+    "poemas.poemas_id_not_null",
+    "poemas.poemas_titulo_not_null",
+    "relaciones_poemas.relaciones_poemas_id_not_null",
+    "temas.temas_creado_en_not_null",
+    "temas.temas_id_not_null",
+    "temas.temas_nombre_not_null",
+    "temas.temas_slug_key",
+    "temas.temas_slug_not_null",
+    "tipos_metricos.tipos_metricos_id_not_null",
+    "tipos_metricos.tipos_metricos_nombre_not_null",
+    "tipos_rima.tipos_rima_esquema_rima_not_null",
+    "tipos_rima.tipos_rima_id_not_null",
+    "tipos_rima.tipos_rima_nombre_not_null",
+    "usuarios.usuarios_email_not_null",
+    "usuarios.usuarios_id_not_null",
+    "usuarios.usuarios_nombre_not_null",
+    "usuarios.usuarios_password_not_null",
+    "usuarios.usuarios_rol_not_null",
+    "verbos_rae.verbos_rae_datos_rae_not_null",
+    "verbos_rae.verbos_rae_infinitivo_not_null",
+    "versiones_poema.versiones_poema_id_not_null",
+    "versiones_poema.versiones_poema_poema_id_not_null",
+    "versos.versos_estrofa_id_not_null",
+    "versos.versos_id_not_null",
+    "versos.versos_numero_not_null"
+  ],
+  "solo_en_servidor_constraints": [],
+  "solo_en_local_indexes": [
+    "temas.temas_slug_key"
+  ],
+  "solo_en_servidor_indexes": []
+}

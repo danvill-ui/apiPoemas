@@ -1,0 +1,2037 @@
+{
+  "columns": [
+    {
+      "table_name": "autores",
+      "column_name": "id",
+      "ordinal_position": 1,
+      "data_type": "integer",
+      "udt_name": "int4",
+      "character_maximum_length": null,
+      "numeric_precision": 32,
+      "numeric_scale": 0,
+      "is_nullable": "NO",
+      "column_default": "nextval('autores_id_seq'::regclass)"
+    },
+    {
+      "table_name": "autores",
+      "column_name": "nombre",
+      "ordinal_position": 2,
+      "data_type": "character varying",
+      "udt_name": "varchar",
+      "character_maximum_length": 100,
+      "numeric_precision": null,
+      "numeric_scale": null,
+      "is_nullable": "NO",
+      "column_default": null
+    },
+    {
+      "table_name": "autores",
+      "column_name": "fecha_nacimiento",
+      "ordinal_position": 4,
+      "data_type": "date",
+      "udt_name": "date",
+      "character_maximum_length": null,
+      "numeric_precision": null,
+      "numeric_scale": null,
+      "is_nullable": "YES",
+      "column_default": null
+    },
+    {
+      "table_name": "autores",
+      "column_name": "fecha_fallecimiento",
+      "ordinal_position": 5,
+      "data_type": "date",
+      "udt_name": "date",
+      "character_maximum_length": null,
+      "numeric_precision": null,
+      "numeric_scale": null,
+      "is_nullable": "YES",
+      "column_default": null
+    },
+    {
+      "table_name": "autores",
+      "column_name": "biografia",
+      "ordinal_position": 6,
+      "data_type": "text",
+      "udt_name": "text",
+      "character_maximum_length": null,
+      "numeric_precision": null,
+      "numeric_scale": null,
+      "is_nullable": "YES",
+      "column_default": null
+    },
+    {
+      "table_name": "autores",
+      "column_name": "wikidata_id",
+      "ordinal_position": 9,
+      "data_type": "character varying",
+      "udt_name": "varchar",
+      "character_maximum_length": 20,
+      "numeric_precision": null,
+      "numeric_scale": null,
+      "is_nullable": "YES",
+      "column_default": null
+    },
+    {
+      "table_name": "autores",
+      "column_name": "imagen_url",
+      "ordinal_position": 12,
+      "data_type": "text",
+      "udt_name": "text",
+      "character_maximum_length": null,
+      "numeric_precision": null,
+      "numeric_scale": null,
+      "is_nullable": "YES",
+      "column_default": null
+    },
+    {
+      "table_name": "autores",
+      "column_name": "nacionalidad_id",
+      "ordinal_position": 13,
+      "data_type": "character varying",
+      "udt_name": "varchar",
+      "character_maximum_length": 50,
+      "numeric_precision": null,
+      "numeric_scale": null,
+      "is_nullable": "YES",
+      "column_default": null
+    },
+    {
+      "table_name": "autores",
+      "column_name": "biografia_resumen",
+      "ordinal_position": 14,
+      "data_type": "text",
+      "udt_name": "text",
+      "character_maximum_length": null,
+      "numeric_precision": null,
+      "numeric_scale": null,
+      "is_nullable": "YES",
+      "column_default": null
+    },
+    {
+      "table_name": "autores",
+      "column_name": "biografia_completa",
+      "ordinal_position": 15,
+      "data_type": "text",
+      "udt_name": "text",
+      "character_maximum_length": null,
+      "numeric_precision": null,
+      "numeric_scale": null,
+      "is_nullable": "YES",
+      "column_default": null
+    },
+    {
+      "table_name": "autores",
+      "column_name": "usuario_id",
+      "ordinal_position": 16,
+      "data_type": "integer",
+      "udt_name": "int4",
+      "character_maximum_length": null,
+      "numeric_precision": 32,
+      "numeric_scale": 0,
+      "is_nullable": "YES",
+      "column_default": null
+    },
+    {
+      "table_name": "colecciones",
+      "column_name": "id",
+      "ordinal_position": 1,
+      "data_type": "integer",
+      "udt_name": "int4",
+      "character_maximum_length": null,
+      "numeric_precision": 32,
+      "numeric_scale": 0,
+      "is_nullable": "NO",
+      "column_default": "nextval('colecciones_id_seq'::regclass)"
+    },
+    {
+      "table_name": "colecciones",
+      "column_name": "nombre",
+      "ordinal_position": 2,
+      "data_type": "character varying",
+      "udt_name": "varchar",
+      "character_maximum_length": 100,
+      "numeric_precision": null,
+      "numeric_scale": null,
+      "is_nullable": "NO",
+      "column_default": null
+    },
+    {
+      "table_name": "colecciones",
+      "column_name": "descripcion",
+      "ordinal_position": 3,
+      "data_type": "text",
+      "udt_name": "text",
+      "character_maximum_length": null,
+      "numeric_precision": null,
+      "numeric_scale": null,
+      "is_nullable": "YES",
+      "column_default": null
+    },
+    {
+      "table_name": "diccionario_palabras",
+      "column_name": "id",
+      "ordinal_position": 1,
+      "data_type": "integer",
+      "udt_name": "int4",
+      "character_maximum_length": null,
+      "numeric_precision": 32,
+      "numeric_scale": 0,
+      "is_nullable": "NO",
+      "column_default": "nextval('diccionario_palabras_id_seq'::regclass)"
+    },
+    {
+      "table_name": "diccionario_palabras",
+      "column_name": "texto",
+      "ordinal_position": 2,
+      "data_type": "character varying",
+      "udt_name": "varchar",
+      "character_maximum_length": 100,
+      "numeric_precision": null,
+      "numeric_scale": null,
+      "is_nullable": "NO",
+      "column_default": null
+    },
+    {
+      "table_name": "diccionario_palabras",
+      "column_name": "rae",
+      "ordinal_position": 3,
+      "data_type": "jsonb",
+      "udt_name": "jsonb",
+      "character_maximum_length": null,
+      "numeric_precision": null,
+      "numeric_scale": null,
+      "is_nullable": "YES",
+      "column_default": null
+    },
+    {
+      "table_name": "estrofas",
+      "column_name": "id",
+      "ordinal_position": 1,
+      "data_type": "integer",
+      "udt_name": "int4",
+      "character_maximum_length": null,
+      "numeric_precision": 32,
+      "numeric_scale": 0,
+      "is_nullable": "NO",
+      "column_default": "nextval('estrofas_id_seq'::regclass)"
+    },
+    {
+      "table_name": "estrofas",
+      "column_name": "poema_id",
+      "ordinal_position": 2,
+      "data_type": "integer",
+      "udt_name": "int4",
+      "character_maximum_length": null,
+      "numeric_precision": 32,
+      "numeric_scale": 0,
+      "is_nullable": "NO",
+      "column_default": null
+    },
+    {
+      "table_name": "estrofas",
+      "column_name": "numero",
+      "ordinal_position": 3,
+      "data_type": "integer",
+      "udt_name": "int4",
+      "character_maximum_length": null,
+      "numeric_precision": 32,
+      "numeric_scale": 0,
+      "is_nullable": "NO",
+      "column_default": null
+    },
+    {
+      "table_name": "estrofas",
+      "column_name": "contenido",
+      "ordinal_position": 4,
+      "data_type": "text",
+      "udt_name": "text",
+      "character_maximum_length": null,
+      "numeric_precision": null,
+      "numeric_scale": null,
+      "is_nullable": "YES",
+      "column_default": null
+    },
+    {
+      "table_name": "fallos_rae",
+      "column_name": "texto",
+      "ordinal_position": 1,
+      "data_type": "character varying",
+      "udt_name": "varchar",
+      "character_maximum_length": 100,
+      "numeric_precision": null,
+      "numeric_scale": null,
+      "is_nullable": "NO",
+      "column_default": null
+    },
+    {
+      "table_name": "fallos_rae",
+      "column_name": "fecha_intento",
+      "ordinal_position": 2,
+      "data_type": "timestamp without time zone",
+      "udt_name": "timestamp",
+      "character_maximum_length": null,
+      "numeric_precision": null,
+      "numeric_scale": null,
+      "is_nullable": "YES",
+      "column_default": "CURRENT_TIMESTAMP"
+    },
+    {
+      "table_name": "mapa_conjugaciones",
+      "column_name": "forma_conjugada",
+      "ordinal_position": 1,
+      "data_type": "text",
+      "udt_name": "text",
+      "character_maximum_length": null,
+      "numeric_precision": null,
+      "numeric_scale": null,
+      "is_nullable": "NO",
+      "column_default": null
+    },
+    {
+      "table_name": "mapa_conjugaciones",
+      "column_name": "infinitivo",
+      "ordinal_position": 2,
+      "data_type": "text",
+      "udt_name": "text",
+      "character_maximum_length": null,
+      "numeric_precision": null,
+      "numeric_scale": null,
+      "is_nullable": "YES",
+      "column_default": null
+    },
+    {
+      "table_name": "nacionalidades",
+      "column_name": "id",
+      "ordinal_position": 1,
+      "data_type": "integer",
+      "udt_name": "int4",
+      "character_maximum_length": null,
+      "numeric_precision": 32,
+      "numeric_scale": 0,
+      "is_nullable": "NO",
+      "column_default": "nextval('nacionalidades_id_seq'::regclass)"
+    },
+    {
+      "table_name": "nacionalidades",
+      "column_name": "nombre_pais",
+      "ordinal_position": 2,
+      "data_type": "character varying",
+      "udt_name": "varchar",
+      "character_maximum_length": 100,
+      "numeric_precision": null,
+      "numeric_scale": null,
+      "is_nullable": "NO",
+      "column_default": null
+    },
+    {
+      "table_name": "nacionalidades",
+      "column_name": "codigo_wikidata",
+      "ordinal_position": 3,
+      "data_type": "character varying",
+      "udt_name": "varchar",
+      "character_maximum_length": 20,
+      "numeric_precision": null,
+      "numeric_scale": null,
+      "is_nullable": "NO",
+      "column_default": null
+    },
+    {
+      "table_name": "palabras",
+      "column_name": "id",
+      "ordinal_position": 1,
+      "data_type": "integer",
+      "udt_name": "int4",
+      "character_maximum_length": null,
+      "numeric_precision": 32,
+      "numeric_scale": 0,
+      "is_nullable": "NO",
+      "column_default": "nextval('palabras_id_seq'::regclass)"
+    },
+    {
+      "table_name": "palabras",
+      "column_name": "verso_id",
+      "ordinal_position": 2,
+      "data_type": "integer",
+      "udt_name": "int4",
+      "character_maximum_length": null,
+      "numeric_precision": 32,
+      "numeric_scale": 0,
+      "is_nullable": "NO",
+      "column_default": null
+    },
+    {
+      "table_name": "palabras",
+      "column_name": "numero",
+      "ordinal_position": 3,
+      "data_type": "integer",
+      "udt_name": "int4",
+      "character_maximum_length": null,
+      "numeric_precision": 32,
+      "numeric_scale": 0,
+      "is_nullable": "NO",
+      "column_default": null
+    },
+    {
+      "table_name": "palabras",
+      "column_name": "palabra_id",
+      "ordinal_position": 4,
+      "data_type": "integer",
+      "udt_name": "int4",
+      "character_maximum_length": null,
+      "numeric_precision": 32,
+      "numeric_scale": 0,
+      "is_nullable": "YES",
+      "column_default": null
+    },
+    {
+      "table_name": "palabras",
+      "column_name": "original",
+      "ordinal_position": 5,
+      "data_type": "text",
+      "udt_name": "text",
+      "character_maximum_length": null,
+      "numeric_precision": null,
+      "numeric_scale": null,
+      "is_nullable": "YES",
+      "column_default": null
+    },
+    {
+      "table_name": "palabras",
+      "column_name": "orden",
+      "ordinal_position": 6,
+      "data_type": "integer",
+      "udt_name": "int4",
+      "character_maximum_length": null,
+      "numeric_precision": 32,
+      "numeric_scale": 0,
+      "is_nullable": "YES",
+      "column_default": "0"
+    },
+    {
+      "table_name": "poema_coleccion",
+      "column_name": "poema_id",
+      "ordinal_position": 1,
+      "data_type": "integer",
+      "udt_name": "int4",
+      "character_maximum_length": null,
+      "numeric_precision": 32,
+      "numeric_scale": 0,
+      "is_nullable": "NO",
+      "column_default": null
+    },
+    {
+      "table_name": "poema_coleccion",
+      "column_name": "coleccion_id",
+      "ordinal_position": 2,
+      "data_type": "integer",
+      "udt_name": "int4",
+      "character_maximum_length": null,
+      "numeric_precision": 32,
+      "numeric_scale": 0,
+      "is_nullable": "NO",
+      "column_default": null
+    },
+    {
+      "table_name": "poema_temas",
+      "column_name": "poema_id",
+      "ordinal_position": 1,
+      "data_type": "bigint",
+      "udt_name": "int8",
+      "character_maximum_length": null,
+      "numeric_precision": 64,
+      "numeric_scale": 0,
+      "is_nullable": "NO",
+      "column_default": null
+    },
+    {
+      "table_name": "poema_temas",
+      "column_name": "tema_id",
+      "ordinal_position": 2,
+      "data_type": "bigint",
+      "udt_name": "int8",
+      "character_maximum_length": null,
+      "numeric_precision": 64,
+      "numeric_scale": 0,
+      "is_nullable": "NO",
+      "column_default": null
+    },
+    {
+      "table_name": "poema_usuario_metricas",
+      "column_name": "id",
+      "ordinal_position": 1,
+      "data_type": "integer",
+      "udt_name": "int4",
+      "character_maximum_length": null,
+      "numeric_precision": 32,
+      "numeric_scale": 0,
+      "is_nullable": "NO",
+      "column_default": "nextval('poema_usuario_metricas_id_seq'::regclass)"
+    },
+    {
+      "table_name": "poema_usuario_metricas",
+      "column_name": "user_id",
+      "ordinal_position": 2,
+      "data_type": "integer",
+      "udt_name": "int4",
+      "character_maximum_length": null,
+      "numeric_precision": 32,
+      "numeric_scale": 0,
+      "is_nullable": "NO",
+      "column_default": null
+    },
+    {
+      "table_name": "poema_usuario_metricas",
+      "column_name": "poema_id",
+      "ordinal_position": 3,
+      "data_type": "integer",
+      "udt_name": "int4",
+      "character_maximum_length": null,
+      "numeric_precision": 32,
+      "numeric_scale": 0,
+      "is_nullable": "NO",
+      "column_default": null
+    },
+    {
+      "table_name": "poema_usuario_metricas",
+      "column_name": "eco",
+      "ordinal_position": 4,
+      "data_type": "integer",
+      "udt_name": "int4",
+      "character_maximum_length": null,
+      "numeric_precision": 32,
+      "numeric_scale": 0,
+      "is_nullable": "YES",
+      "column_default": "0"
+    },
+    {
+      "table_name": "poema_usuario_metricas",
+      "column_name": "transgresion",
+      "ordinal_position": 5,
+      "data_type": "integer",
+      "udt_name": "int4",
+      "character_maximum_length": null,
+      "numeric_precision": 32,
+      "numeric_scale": 0,
+      "is_nullable": "YES",
+      "column_default": "0"
+    },
+    {
+      "table_name": "poema_usuario_metricas",
+      "column_name": "katarsis",
+      "ordinal_position": 6,
+      "data_type": "integer",
+      "udt_name": "int4",
+      "character_maximum_length": null,
+      "numeric_precision": 32,
+      "numeric_scale": 0,
+      "is_nullable": "YES",
+      "column_default": "0"
+    },
+    {
+      "table_name": "poema_usuario_metricas",
+      "column_name": "updated_at",
+      "ordinal_position": 7,
+      "data_type": "timestamp without time zone",
+      "udt_name": "timestamp",
+      "character_maximum_length": null,
+      "numeric_precision": null,
+      "numeric_scale": null,
+      "is_nullable": "YES",
+      "column_default": "CURRENT_TIMESTAMP"
+    },
+    {
+      "table_name": "poemas",
+      "column_name": "id",
+      "ordinal_position": 1,
+      "data_type": "integer",
+      "udt_name": "int4",
+      "character_maximum_length": null,
+      "numeric_precision": 32,
+      "numeric_scale": 0,
+      "is_nullable": "NO",
+      "column_default": "nextval('poemas_id_seq'::regclass)"
+    },
+    {
+      "table_name": "poemas",
+      "column_name": "titulo",
+      "ordinal_position": 2,
+      "data_type": "character varying",
+      "udt_name": "varchar",
+      "character_maximum_length": 200,
+      "numeric_precision": null,
+      "numeric_scale": null,
+      "is_nullable": "NO",
+      "column_default": null
+    },
+    {
+      "table_name": "poemas",
+      "column_name": "autor_id",
+      "ordinal_position": 3,
+      "data_type": "integer",
+      "udt_name": "int4",
+      "character_maximum_length": null,
+      "numeric_precision": 32,
+      "numeric_scale": 0,
+      "is_nullable": "YES",
+      "column_default": null
+    },
+    {
+      "table_name": "poemas",
+      "column_name": "fecha_creacion",
+      "ordinal_position": 4,
+      "data_type": "timestamp without time zone",
+      "udt_name": "timestamp",
+      "character_maximum_length": null,
+      "numeric_precision": null,
+      "numeric_scale": null,
+      "is_nullable": "YES",
+      "column_default": "CURRENT_TIMESTAMP"
+    },
+    {
+      "table_name": "poemas",
+      "column_name": "analisis_orfeo",
+      "ordinal_position": 5,
+      "data_type": "jsonb",
+      "udt_name": "jsonb",
+      "character_maximum_length": null,
+      "numeric_precision": null,
+      "numeric_scale": null,
+      "is_nullable": "YES",
+      "column_default": null
+    },
+    {
+      "table_name": "poemas",
+      "column_name": "forma_metrica",
+      "ordinal_position": 6,
+      "data_type": "character varying",
+      "udt_name": "varchar",
+      "character_maximum_length": 255,
+      "numeric_precision": null,
+      "numeric_scale": null,
+      "is_nullable": "YES",
+      "column_default": null
+    },
+    {
+      "table_name": "poemas",
+      "column_name": "transgresion",
+      "ordinal_position": 8,
+      "data_type": "integer",
+      "udt_name": "int4",
+      "character_maximum_length": null,
+      "numeric_precision": 32,
+      "numeric_scale": 0,
+      "is_nullable": "YES",
+      "column_default": null
+    },
+    {
+      "table_name": "poemas",
+      "column_name": "eco",
+      "ordinal_position": 9,
+      "data_type": "integer",
+      "udt_name": "int4",
+      "character_maximum_length": null,
+      "numeric_precision": 32,
+      "numeric_scale": 0,
+      "is_nullable": "YES",
+      "column_default": null
+    },
+    {
+      "table_name": "poemas",
+      "column_name": "katarsis",
+      "ordinal_position": 10,
+      "data_type": "integer",
+      "udt_name": "int4",
+      "character_maximum_length": null,
+      "numeric_precision": 32,
+      "numeric_scale": 0,
+      "is_nullable": "YES",
+      "column_default": null
+    },
+    {
+      "table_name": "poemas",
+      "column_name": "temas_clave",
+      "ordinal_position": 11,
+      "data_type": "jsonb",
+      "udt_name": "jsonb",
+      "character_maximum_length": null,
+      "numeric_precision": null,
+      "numeric_scale": null,
+      "is_nullable": "YES",
+      "column_default": null
+    },
+    {
+      "table_name": "poemas",
+      "column_name": "embedding",
+      "ordinal_position": 16,
+      "data_type": "USER-DEFINED",
+      "udt_name": "vector",
+      "character_maximum_length": null,
+      "numeric_precision": null,
+      "numeric_scale": null,
+      "is_nullable": "YES",
+      "column_default": null
+    },
+    {
+      "table_name": "poemas",
+      "column_name": "busqueda_vector",
+      "ordinal_position": 17,
+      "data_type": "tsvector",
+      "udt_name": "tsvector",
+      "character_maximum_length": null,
+      "numeric_precision": null,
+      "numeric_scale": null,
+      "is_nullable": "YES",
+      "column_default": null
+    },
+    {
+      "table_name": "poemas",
+      "column_name": "tipo_rima_id",
+      "ordinal_position": 18,
+      "data_type": "integer",
+      "udt_name": "int4",
+      "character_maximum_length": null,
+      "numeric_precision": 32,
+      "numeric_scale": 0,
+      "is_nullable": "YES",
+      "column_default": null
+    },
+    {
+      "table_name": "poemas",
+      "column_name": "id_agente",
+      "ordinal_position": 19,
+      "data_type": "character varying",
+      "udt_name": "varchar",
+      "character_maximum_length": 100,
+      "numeric_precision": null,
+      "numeric_scale": null,
+      "is_nullable": "YES",
+      "column_default": null
+    },
+    {
+      "table_name": "poemas",
+      "column_name": "texto_busqueda",
+      "ordinal_position": 20,
+      "data_type": "text",
+      "udt_name": "text",
+      "character_maximum_length": null,
+      "numeric_precision": null,
+      "numeric_scale": null,
+      "is_nullable": "YES",
+      "column_default": null
+    },
+    {
+      "table_name": "poemas",
+      "column_name": "version_publicada_id",
+      "ordinal_position": 21,
+      "data_type": "integer",
+      "udt_name": "int4",
+      "character_maximum_length": null,
+      "numeric_precision": 32,
+      "numeric_scale": 0,
+      "is_nullable": "YES",
+      "column_default": null
+    },
+    {
+      "table_name": "poemas",
+      "column_name": "estado",
+      "ordinal_position": 22,
+      "data_type": "character varying",
+      "udt_name": "varchar",
+      "character_maximum_length": 20,
+      "numeric_precision": null,
+      "numeric_scale": null,
+      "is_nullable": "NO",
+      "column_default": "'borrador'::character varying"
+    },
+    {
+      "table_name": "relaciones_poemas",
+      "column_name": "id",
+      "ordinal_position": 1,
+      "data_type": "integer",
+      "udt_name": "int4",
+      "character_maximum_length": null,
+      "numeric_precision": 32,
+      "numeric_scale": 0,
+      "is_nullable": "NO",
+      "column_default": "nextval('relaciones_poemas_id_seq'::regclass)"
+    },
+    {
+      "table_name": "relaciones_poemas",
+      "column_name": "origen_id",
+      "ordinal_position": 2,
+      "data_type": "integer",
+      "udt_name": "int4",
+      "character_maximum_length": null,
+      "numeric_precision": 32,
+      "numeric_scale": 0,
+      "is_nullable": "YES",
+      "column_default": null
+    },
+    {
+      "table_name": "relaciones_poemas",
+      "column_name": "destino_id",
+      "ordinal_position": 3,
+      "data_type": "integer",
+      "udt_name": "int4",
+      "character_maximum_length": null,
+      "numeric_precision": 32,
+      "numeric_scale": 0,
+      "is_nullable": "YES",
+      "column_default": null
+    },
+    {
+      "table_name": "relaciones_poemas",
+      "column_name": "tema_comun",
+      "ordinal_position": 4,
+      "data_type": "text",
+      "udt_name": "text",
+      "character_maximum_length": null,
+      "numeric_precision": null,
+      "numeric_scale": null,
+      "is_nullable": "YES",
+      "column_default": null
+    },
+    {
+      "table_name": "relaciones_poemas",
+      "column_name": "razon_vinculo",
+      "ordinal_position": 5,
+      "data_type": "text",
+      "udt_name": "text",
+      "character_maximum_length": null,
+      "numeric_precision": null,
+      "numeric_scale": null,
+      "is_nullable": "YES",
+      "column_default": null
+    },
+    {
+      "table_name": "relaciones_poemas",
+      "column_name": "fecha_creacion",
+      "ordinal_position": 6,
+      "data_type": "timestamp without time zone",
+      "udt_name": "timestamp",
+      "character_maximum_length": null,
+      "numeric_precision": null,
+      "numeric_scale": null,
+      "is_nullable": "YES",
+      "column_default": "CURRENT_TIMESTAMP"
+    },
+    {
+      "table_name": "temas",
+      "column_name": "id",
+      "ordinal_position": 1,
+      "data_type": "bigint",
+      "udt_name": "int8",
+      "character_maximum_length": null,
+      "numeric_precision": 64,
+      "numeric_scale": 0,
+      "is_nullable": "NO",
+      "column_default": "nextval('temas_id_seq'::regclass)"
+    },
+    {
+      "table_name": "temas",
+      "column_name": "nombre",
+      "ordinal_position": 2,
+      "data_type": "text",
+      "udt_name": "text",
+      "character_maximum_length": null,
+      "numeric_precision": null,
+      "numeric_scale": null,
+      "is_nullable": "NO",
+      "column_default": null
+    },
+    {
+      "table_name": "temas",
+      "column_name": "slug",
+      "ordinal_position": 3,
+      "data_type": "text",
+      "udt_name": "text",
+      "character_maximum_length": null,
+      "numeric_precision": null,
+      "numeric_scale": null,
+      "is_nullable": "NO",
+      "column_default": null
+    },
+    {
+      "table_name": "temas",
+      "column_name": "creado_en",
+      "ordinal_position": 4,
+      "data_type": "timestamp with time zone",
+      "udt_name": "timestamptz",
+      "character_maximum_length": null,
+      "numeric_precision": null,
+      "numeric_scale": null,
+      "is_nullable": "NO",
+      "column_default": "now()"
+    },
+    {
+      "table_name": "tipos_metricos",
+      "column_name": "id",
+      "ordinal_position": 1,
+      "data_type": "integer",
+      "udt_name": "int4",
+      "character_maximum_length": null,
+      "numeric_precision": 32,
+      "numeric_scale": 0,
+      "is_nullable": "NO",
+      "column_default": "nextval('tipos_metricos_id_seq'::regclass)"
+    },
+    {
+      "table_name": "tipos_metricos",
+      "column_name": "nombre",
+      "ordinal_position": 2,
+      "data_type": "character varying",
+      "udt_name": "varchar",
+      "character_maximum_length": 50,
+      "numeric_precision": null,
+      "numeric_scale": null,
+      "is_nullable": "NO",
+      "column_default": null
+    },
+    {
+      "table_name": "tipos_rima",
+      "column_name": "id",
+      "ordinal_position": 1,
+      "data_type": "integer",
+      "udt_name": "int4",
+      "character_maximum_length": null,
+      "numeric_precision": 32,
+      "numeric_scale": 0,
+      "is_nullable": "NO",
+      "column_default": "nextval('tipos_rima_id_seq'::regclass)"
+    },
+    {
+      "table_name": "tipos_rima",
+      "column_name": "nombre",
+      "ordinal_position": 2,
+      "data_type": "character varying",
+      "udt_name": "varchar",
+      "character_maximum_length": 100,
+      "numeric_precision": null,
+      "numeric_scale": null,
+      "is_nullable": "NO",
+      "column_default": null
+    },
+    {
+      "table_name": "tipos_rima",
+      "column_name": "esquema_rima",
+      "ordinal_position": 3,
+      "data_type": "text",
+      "udt_name": "text",
+      "character_maximum_length": null,
+      "numeric_precision": null,
+      "numeric_scale": null,
+      "is_nullable": "NO",
+      "column_default": null
+    },
+    {
+      "table_name": "tipos_rima",
+      "column_name": "descripcion",
+      "ordinal_position": 4,
+      "data_type": "text",
+      "udt_name": "text",
+      "character_maximum_length": null,
+      "numeric_precision": null,
+      "numeric_scale": null,
+      "is_nullable": "YES",
+      "column_default": null
+    },
+    {
+      "table_name": "usuarios",
+      "column_name": "id",
+      "ordinal_position": 1,
+      "data_type": "integer",
+      "udt_name": "int4",
+      "character_maximum_length": null,
+      "numeric_precision": 32,
+      "numeric_scale": 0,
+      "is_nullable": "NO",
+      "column_default": "nextval('usuarios_id_seq'::regclass)"
+    },
+    {
+      "table_name": "usuarios",
+      "column_name": "nombre",
+      "ordinal_position": 2,
+      "data_type": "character varying",
+      "udt_name": "varchar",
+      "character_maximum_length": 100,
+      "numeric_precision": null,
+      "numeric_scale": null,
+      "is_nullable": "NO",
+      "column_default": null
+    },
+    {
+      "table_name": "usuarios",
+      "column_name": "email",
+      "ordinal_position": 3,
+      "data_type": "character varying",
+      "udt_name": "varchar",
+      "character_maximum_length": 150,
+      "numeric_precision": null,
+      "numeric_scale": null,
+      "is_nullable": "NO",
+      "column_default": null
+    },
+    {
+      "table_name": "usuarios",
+      "column_name": "password",
+      "ordinal_position": 4,
+      "data_type": "character varying",
+      "udt_name": "varchar",
+      "character_maximum_length": 255,
+      "numeric_precision": null,
+      "numeric_scale": null,
+      "is_nullable": "NO",
+      "column_default": null
+    },
+    {
+      "table_name": "usuarios",
+      "column_name": "fecha_registro",
+      "ordinal_position": 5,
+      "data_type": "timestamp without time zone",
+      "udt_name": "timestamp",
+      "character_maximum_length": null,
+      "numeric_precision": null,
+      "numeric_scale": null,
+      "is_nullable": "YES",
+      "column_default": "CURRENT_TIMESTAMP"
+    },
+    {
+      "table_name": "usuarios",
+      "column_name": "password_hash",
+      "ordinal_position": 6,
+      "data_type": "text",
+      "udt_name": "text",
+      "character_maximum_length": null,
+      "numeric_precision": null,
+      "numeric_scale": null,
+      "is_nullable": "YES",
+      "column_default": null
+    },
+    {
+      "table_name": "usuarios",
+      "column_name": "auth_provider",
+      "ordinal_position": 7,
+      "data_type": "text",
+      "udt_name": "text",
+      "character_maximum_length": null,
+      "numeric_precision": null,
+      "numeric_scale": null,
+      "is_nullable": "YES",
+      "column_default": "'local'::text"
+    },
+    {
+      "table_name": "usuarios",
+      "column_name": "imagen_url",
+      "ordinal_position": 8,
+      "data_type": "text",
+      "udt_name": "text",
+      "character_maximum_length": null,
+      "numeric_precision": null,
+      "numeric_scale": null,
+      "is_nullable": "YES",
+      "column_default": null
+    },
+    {
+      "table_name": "usuarios",
+      "column_name": "rol",
+      "ordinal_position": 9,
+      "data_type": "text",
+      "udt_name": "text",
+      "character_maximum_length": null,
+      "numeric_precision": null,
+      "numeric_scale": null,
+      "is_nullable": "NO",
+      "column_default": "'usuario'::text"
+    },
+    {
+      "table_name": "verbos_rae",
+      "column_name": "infinitivo",
+      "ordinal_position": 1,
+      "data_type": "text",
+      "udt_name": "text",
+      "character_maximum_length": null,
+      "numeric_precision": null,
+      "numeric_scale": null,
+      "is_nullable": "NO",
+      "column_default": null
+    },
+    {
+      "table_name": "verbos_rae",
+      "column_name": "datos_rae",
+      "ordinal_position": 2,
+      "data_type": "jsonb",
+      "udt_name": "jsonb",
+      "character_maximum_length": null,
+      "numeric_precision": null,
+      "numeric_scale": null,
+      "is_nullable": "NO",
+      "column_default": null
+    },
+    {
+      "table_name": "verbos_rae",
+      "column_name": "fecha_actualizacion",
+      "ordinal_position": 3,
+      "data_type": "timestamp without time zone",
+      "udt_name": "timestamp",
+      "character_maximum_length": null,
+      "numeric_precision": null,
+      "numeric_scale": null,
+      "is_nullable": "YES",
+      "column_default": "CURRENT_TIMESTAMP"
+    },
+    {
+      "table_name": "versiones_poema",
+      "column_name": "id",
+      "ordinal_position": 1,
+      "data_type": "integer",
+      "udt_name": "int4",
+      "character_maximum_length": null,
+      "numeric_precision": 32,
+      "numeric_scale": 0,
+      "is_nullable": "NO",
+      "column_default": "nextval('versiones_poema_id_seq'::regclass)"
+    },
+    {
+      "table_name": "versiones_poema",
+      "column_name": "poema_id",
+      "ordinal_position": 2,
+      "data_type": "integer",
+      "udt_name": "int4",
+      "character_maximum_length": null,
+      "numeric_precision": 32,
+      "numeric_scale": 0,
+      "is_nullable": "NO",
+      "column_default": null
+    },
+    {
+      "table_name": "versiones_poema",
+      "column_name": "titulo",
+      "ordinal_position": 3,
+      "data_type": "character varying",
+      "udt_name": "varchar",
+      "character_maximum_length": 200,
+      "numeric_precision": null,
+      "numeric_scale": null,
+      "is_nullable": "YES",
+      "column_default": null
+    },
+    {
+      "table_name": "versiones_poema",
+      "column_name": "contenido",
+      "ordinal_position": 4,
+      "data_type": "text",
+      "udt_name": "text",
+      "character_maximum_length": null,
+      "numeric_precision": null,
+      "numeric_scale": null,
+      "is_nullable": "YES",
+      "column_default": null
+    },
+    {
+      "table_name": "versiones_poema",
+      "column_name": "fecha_version",
+      "ordinal_position": 5,
+      "data_type": "timestamp without time zone",
+      "udt_name": "timestamp",
+      "character_maximum_length": null,
+      "numeric_precision": null,
+      "numeric_scale": null,
+      "is_nullable": "YES",
+      "column_default": "CURRENT_TIMESTAMP"
+    },
+    {
+      "table_name": "versos",
+      "column_name": "id",
+      "ordinal_position": 1,
+      "data_type": "integer",
+      "udt_name": "int4",
+      "character_maximum_length": null,
+      "numeric_precision": 32,
+      "numeric_scale": 0,
+      "is_nullable": "NO",
+      "column_default": "nextval('versos_id_seq'::regclass)"
+    },
+    {
+      "table_name": "versos",
+      "column_name": "estrofa_id",
+      "ordinal_position": 2,
+      "data_type": "integer",
+      "udt_name": "int4",
+      "character_maximum_length": null,
+      "numeric_precision": 32,
+      "numeric_scale": 0,
+      "is_nullable": "NO",
+      "column_default": null
+    },
+    {
+      "table_name": "versos",
+      "column_name": "numero",
+      "ordinal_position": 3,
+      "data_type": "integer",
+      "udt_name": "int4",
+      "character_maximum_length": null,
+      "numeric_precision": 32,
+      "numeric_scale": 0,
+      "is_nullable": "NO",
+      "column_default": null
+    },
+    {
+      "table_name": "versos",
+      "column_name": "contenido",
+      "ordinal_position": 4,
+      "data_type": "text",
+      "udt_name": "text",
+      "character_maximum_length": null,
+      "numeric_precision": null,
+      "numeric_scale": null,
+      "is_nullable": "YES",
+      "column_default": null
+    }
+  ],
+  "constraints": [
+    {
+      "table_name": "autores",
+      "name": "autores_id_not_null",
+      "type": "n",
+      "definition": "NOT NULL id"
+    },
+    {
+      "table_name": "autores",
+      "name": "autores_nombre_not_null",
+      "type": "n",
+      "definition": "NOT NULL nombre"
+    },
+    {
+      "table_name": "autores",
+      "name": "autores_pkey",
+      "type": "p",
+      "definition": "PRIMARY KEY (id)"
+    },
+    {
+      "table_name": "autores",
+      "name": "fk_autor_usuario",
+      "type": "f",
+      "definition": "FOREIGN KEY (usuario_id) REFERENCES usuarios(id) ON DELETE CASCADE"
+    },
+    {
+      "table_name": "autores",
+      "name": "unique_usuario_autor",
+      "type": "u",
+      "definition": "UNIQUE (usuario_id)"
+    },
+    {
+      "table_name": "colecciones",
+      "name": "colecciones_id_not_null",
+      "type": "n",
+      "definition": "NOT NULL id"
+    },
+    {
+      "table_name": "colecciones",
+      "name": "colecciones_nombre_key",
+      "type": "u",
+      "definition": "UNIQUE (nombre)"
+    },
+    {
+      "table_name": "colecciones",
+      "name": "colecciones_nombre_not_null",
+      "type": "n",
+      "definition": "NOT NULL nombre"
+    },
+    {
+      "table_name": "colecciones",
+      "name": "colecciones_pkey",
+      "type": "p",
+      "definition": "PRIMARY KEY (id)"
+    },
+    {
+      "table_name": "diccionario_palabras",
+      "name": "diccionario_palabras_id_not_null",
+      "type": "n",
+      "definition": "NOT NULL id"
+    },
+    {
+      "table_name": "diccionario_palabras",
+      "name": "diccionario_palabras_pkey",
+      "type": "p",
+      "definition": "PRIMARY KEY (id)"
+    },
+    {
+      "table_name": "diccionario_palabras",
+      "name": "diccionario_palabras_texto_key",
+      "type": "u",
+      "definition": "UNIQUE (texto)"
+    },
+    {
+      "table_name": "diccionario_palabras",
+      "name": "diccionario_palabras_texto_not_null",
+      "type": "n",
+      "definition": "NOT NULL texto"
+    },
+    {
+      "table_name": "diccionario_palabras",
+      "name": "unique_texto",
+      "type": "u",
+      "definition": "UNIQUE (texto)"
+    },
+    {
+      "table_name": "estrofas",
+      "name": "estrofas_id_not_null",
+      "type": "n",
+      "definition": "NOT NULL id"
+    },
+    {
+      "table_name": "estrofas",
+      "name": "estrofas_numero_not_null",
+      "type": "n",
+      "definition": "NOT NULL numero"
+    },
+    {
+      "table_name": "estrofas",
+      "name": "estrofas_pkey",
+      "type": "p",
+      "definition": "PRIMARY KEY (id)"
+    },
+    {
+      "table_name": "estrofas",
+      "name": "estrofas_poema_id_fkey",
+      "type": "f",
+      "definition": "FOREIGN KEY (poema_id) REFERENCES poemas(id) ON DELETE CASCADE"
+    },
+    {
+      "table_name": "estrofas",
+      "name": "estrofas_poema_id_not_null",
+      "type": "n",
+      "definition": "NOT NULL poema_id"
+    },
+    {
+      "table_name": "fallos_rae",
+      "name": "fallos_rae_pkey",
+      "type": "p",
+      "definition": "PRIMARY KEY (texto)"
+    },
+    {
+      "table_name": "fallos_rae",
+      "name": "fallos_rae_texto_not_null",
+      "type": "n",
+      "definition": "NOT NULL texto"
+    },
+    {
+      "table_name": "mapa_conjugaciones",
+      "name": "mapa_conjugaciones_forma_conjugada_not_null",
+      "type": "n",
+      "definition": "NOT NULL forma_conjugada"
+    },
+    {
+      "table_name": "mapa_conjugaciones",
+      "name": "mapa_conjugaciones_infinitivo_fkey",
+      "type": "f",
+      "definition": "FOREIGN KEY (infinitivo) REFERENCES verbos_rae(infinitivo) ON DELETE CASCADE"
+    },
+    {
+      "table_name": "mapa_conjugaciones",
+      "name": "mapa_conjugaciones_pkey",
+      "type": "p",
+      "definition": "PRIMARY KEY (forma_conjugada)"
+    },
+    {
+      "table_name": "nacionalidades",
+      "name": "nacionalidades_codigo_wikidata_key",
+      "type": "u",
+      "definition": "UNIQUE (codigo_wikidata)"
+    },
+    {
+      "table_name": "nacionalidades",
+      "name": "nacionalidades_codigo_wikidata_not_null",
+      "type": "n",
+      "definition": "NOT NULL codigo_wikidata"
+    },
+    {
+      "table_name": "nacionalidades",
+      "name": "nacionalidades_id_not_null",
+      "type": "n",
+      "definition": "NOT NULL id"
+    },
+    {
+      "table_name": "nacionalidades",
+      "name": "nacionalidades_nombre_pais_key",
+      "type": "u",
+      "definition": "UNIQUE (nombre_pais)"
+    },
+    {
+      "table_name": "nacionalidades",
+      "name": "nacionalidades_nombre_pais_not_null",
+      "type": "n",
+      "definition": "NOT NULL nombre_pais"
+    },
+    {
+      "table_name": "nacionalidades",
+      "name": "nacionalidades_pkey",
+      "type": "p",
+      "definition": "PRIMARY KEY (id)"
+    },
+    {
+      "table_name": "palabras",
+      "name": "palabras_id_not_null",
+      "type": "n",
+      "definition": "NOT NULL id"
+    },
+    {
+      "table_name": "palabras",
+      "name": "palabras_numero_not_null",
+      "type": "n",
+      "definition": "NOT NULL numero"
+    },
+    {
+      "table_name": "palabras",
+      "name": "palabras_palabra_id_fkey",
+      "type": "f",
+      "definition": "FOREIGN KEY (palabra_id) REFERENCES diccionario_palabras(id) ON DELETE RESTRICT"
+    },
+    {
+      "table_name": "palabras",
+      "name": "palabras_pkey",
+      "type": "p",
+      "definition": "PRIMARY KEY (id)"
+    },
+    {
+      "table_name": "palabras",
+      "name": "palabras_verso_id_fkey",
+      "type": "f",
+      "definition": "FOREIGN KEY (verso_id) REFERENCES versos(id) ON DELETE CASCADE"
+    },
+    {
+      "table_name": "palabras",
+      "name": "palabras_verso_id_not_null",
+      "type": "n",
+      "definition": "NOT NULL verso_id"
+    },
+    {
+      "table_name": "poema_coleccion",
+      "name": "poema_coleccion_coleccion_id_fkey",
+      "type": "f",
+      "definition": "FOREIGN KEY (coleccion_id) REFERENCES colecciones(id)"
+    },
+    {
+      "table_name": "poema_coleccion",
+      "name": "poema_coleccion_coleccion_id_not_null",
+      "type": "n",
+      "definition": "NOT NULL coleccion_id"
+    },
+    {
+      "table_name": "poema_coleccion",
+      "name": "poema_coleccion_pkey",
+      "type": "p",
+      "definition": "PRIMARY KEY (poema_id, coleccion_id)"
+    },
+    {
+      "table_name": "poema_coleccion",
+      "name": "poema_coleccion_poema_id_fkey",
+      "type": "f",
+      "definition": "FOREIGN KEY (poema_id) REFERENCES poemas(id)"
+    },
+    {
+      "table_name": "poema_coleccion",
+      "name": "poema_coleccion_poema_id_not_null",
+      "type": "n",
+      "definition": "NOT NULL poema_id"
+    },
+    {
+      "table_name": "poema_temas",
+      "name": "poema_temas_pkey",
+      "type": "p",
+      "definition": "PRIMARY KEY (poema_id, tema_id)"
+    },
+    {
+      "table_name": "poema_temas",
+      "name": "poema_temas_poema_id_fkey",
+      "type": "f",
+      "definition": "FOREIGN KEY (poema_id) REFERENCES poemas(id) ON DELETE CASCADE"
+    },
+    {
+      "table_name": "poema_temas",
+      "name": "poema_temas_poema_id_not_null",
+      "type": "n",
+      "definition": "NOT NULL poema_id"
+    },
+    {
+      "table_name": "poema_temas",
+      "name": "poema_temas_tema_id_fkey",
+      "type": "f",
+      "definition": "FOREIGN KEY (tema_id) REFERENCES temas(id) ON DELETE RESTRICT"
+    },
+    {
+      "table_name": "poema_temas",
+      "name": "poema_temas_tema_id_not_null",
+      "type": "n",
+      "definition": "NOT NULL tema_id"
+    },
+    {
+      "table_name": "poema_usuario_metricas",
+      "name": "poema_usuario_metricas_eco_check",
+      "type": "c",
+      "definition": "CHECK (eco >= 0 AND eco <= 100)"
+    },
+    {
+      "table_name": "poema_usuario_metricas",
+      "name": "poema_usuario_metricas_id_not_null",
+      "type": "n",
+      "definition": "NOT NULL id"
+    },
+    {
+      "table_name": "poema_usuario_metricas",
+      "name": "poema_usuario_metricas_katarsis_check",
+      "type": "c",
+      "definition": "CHECK (katarsis >= 0 AND katarsis <= 100)"
+    },
+    {
+      "table_name": "poema_usuario_metricas",
+      "name": "poema_usuario_metricas_pkey",
+      "type": "p",
+      "definition": "PRIMARY KEY (id)"
+    },
+    {
+      "table_name": "poema_usuario_metricas",
+      "name": "poema_usuario_metricas_poema_id_not_null",
+      "type": "n",
+      "definition": "NOT NULL poema_id"
+    },
+    {
+      "table_name": "poema_usuario_metricas",
+      "name": "poema_usuario_metricas_transgresion_check",
+      "type": "c",
+      "definition": "CHECK (transgresion >= 0 AND transgresion <= 100)"
+    },
+    {
+      "table_name": "poema_usuario_metricas",
+      "name": "poema_usuario_metricas_user_id_not_null",
+      "type": "n",
+      "definition": "NOT NULL user_id"
+    },
+    {
+      "table_name": "poema_usuario_metricas",
+      "name": "unique_usuario_poema",
+      "type": "u",
+      "definition": "UNIQUE (user_id, poema_id)"
+    },
+    {
+      "table_name": "poemas",
+      "name": "poemas_autor_id_fkey",
+      "type": "f",
+      "definition": "FOREIGN KEY (autor_id) REFERENCES autores(id) ON DELETE SET NULL"
+    },
+    {
+      "table_name": "poemas",
+      "name": "poemas_estado_not_null",
+      "type": "n",
+      "definition": "NOT NULL estado"
+    },
+    {
+      "table_name": "poemas",
+      "name": "poemas_id_not_null",
+      "type": "n",
+      "definition": "NOT NULL id"
+    },
+    {
+      "table_name": "poemas",
+      "name": "poemas_pkey",
+      "type": "p",
+      "definition": "PRIMARY KEY (id)"
+    },
+    {
+      "table_name": "poemas",
+      "name": "poemas_tipo_rima_id_fkey",
+      "type": "f",
+      "definition": "FOREIGN KEY (tipo_rima_id) REFERENCES tipos_rima(id)"
+    },
+    {
+      "table_name": "poemas",
+      "name": "poemas_titulo_not_null",
+      "type": "n",
+      "definition": "NOT NULL titulo"
+    },
+    {
+      "table_name": "poemas",
+      "name": "poemas_version_publicada_id_fkey",
+      "type": "f",
+      "definition": "FOREIGN KEY (version_publicada_id) REFERENCES versiones_poema(id) ON DELETE SET NULL"
+    },
+    {
+      "table_name": "relaciones_poemas",
+      "name": "relaciones_poemas_destino_id_fkey",
+      "type": "f",
+      "definition": "FOREIGN KEY (destino_id) REFERENCES poemas(id)"
+    },
+    {
+      "table_name": "relaciones_poemas",
+      "name": "relaciones_poemas_id_not_null",
+      "type": "n",
+      "definition": "NOT NULL id"
+    },
+    {
+      "table_name": "relaciones_poemas",
+      "name": "relaciones_poemas_origen_id_fkey",
+      "type": "f",
+      "definition": "FOREIGN KEY (origen_id) REFERENCES poemas(id)"
+    },
+    {
+      "table_name": "relaciones_poemas",
+      "name": "relaciones_poemas_pkey",
+      "type": "p",
+      "definition": "PRIMARY KEY (id)"
+    },
+    {
+      "table_name": "temas",
+      "name": "temas_creado_en_not_null",
+      "type": "n",
+      "definition": "NOT NULL creado_en"
+    },
+    {
+      "table_name": "temas",
+      "name": "temas_id_not_null",
+      "type": "n",
+      "definition": "NOT NULL id"
+    },
+    {
+      "table_name": "temas",
+      "name": "temas_nombre_not_null",
+      "type": "n",
+      "definition": "NOT NULL nombre"
+    },
+    {
+      "table_name": "temas",
+      "name": "temas_pkey",
+      "type": "p",
+      "definition": "PRIMARY KEY (id)"
+    },
+    {
+      "table_name": "temas",
+      "name": "temas_slug_key",
+      "type": "u",
+      "definition": "UNIQUE (slug)"
+    },
+    {
+      "table_name": "temas",
+      "name": "temas_slug_not_null",
+      "type": "n",
+      "definition": "NOT NULL slug"
+    },
+    {
+      "table_name": "tipos_metricos",
+      "name": "tipos_metricos_id_not_null",
+      "type": "n",
+      "definition": "NOT NULL id"
+    },
+    {
+      "table_name": "tipos_metricos",
+      "name": "tipos_metricos_nombre_key",
+      "type": "u",
+      "definition": "UNIQUE (nombre)"
+    },
+    {
+      "table_name": "tipos_metricos",
+      "name": "tipos_metricos_nombre_not_null",
+      "type": "n",
+      "definition": "NOT NULL nombre"
+    },
+    {
+      "table_name": "tipos_metricos",
+      "name": "tipos_metricos_pkey",
+      "type": "p",
+      "definition": "PRIMARY KEY (id)"
+    },
+    {
+      "table_name": "tipos_rima",
+      "name": "tipos_rima_esquema_rima_not_null",
+      "type": "n",
+      "definition": "NOT NULL esquema_rima"
+    },
+    {
+      "table_name": "tipos_rima",
+      "name": "tipos_rima_id_not_null",
+      "type": "n",
+      "definition": "NOT NULL id"
+    },
+    {
+      "table_name": "tipos_rima",
+      "name": "tipos_rima_nombre_key",
+      "type": "u",
+      "definition": "UNIQUE (nombre)"
+    },
+    {
+      "table_name": "tipos_rima",
+      "name": "tipos_rima_nombre_not_null",
+      "type": "n",
+      "definition": "NOT NULL nombre"
+    },
+    {
+      "table_name": "tipos_rima",
+      "name": "tipos_rima_pkey",
+      "type": "p",
+      "definition": "PRIMARY KEY (id)"
+    },
+    {
+      "table_name": "usuarios",
+      "name": "usuarios_email_format",
+      "type": "c",
+      "definition": "CHECK (email::text ~~ '%@%'::text)"
+    },
+    {
+      "table_name": "usuarios",
+      "name": "usuarios_email_key",
+      "type": "u",
+      "definition": "UNIQUE (email)"
+    },
+    {
+      "table_name": "usuarios",
+      "name": "usuarios_email_not_null",
+      "type": "n",
+      "definition": "NOT NULL email"
+    },
+    {
+      "table_name": "usuarios",
+      "name": "usuarios_id_not_null",
+      "type": "n",
+      "definition": "NOT NULL id"
+    },
+    {
+      "table_name": "usuarios",
+      "name": "usuarios_nombre_not_null",
+      "type": "n",
+      "definition": "NOT NULL nombre"
+    },
+    {
+      "table_name": "usuarios",
+      "name": "usuarios_password_not_null",
+      "type": "n",
+      "definition": "NOT NULL password"
+    },
+    {
+      "table_name": "usuarios",
+      "name": "usuarios_pkey",
+      "type": "p",
+      "definition": "PRIMARY KEY (id)"
+    },
+    {
+      "table_name": "usuarios",
+      "name": "usuarios_rol_check",
+      "type": "c",
+      "definition": "CHECK (rol = ANY (ARRAY['usuario'::text, 'admin'::text]))"
+    },
+    {
+      "table_name": "usuarios",
+      "name": "usuarios_rol_not_null",
+      "type": "n",
+      "definition": "NOT NULL rol"
+    },
+    {
+      "table_name": "verbos_rae",
+      "name": "verbos_rae_datos_rae_not_null",
+      "type": "n",
+      "definition": "NOT NULL datos_rae"
+    },
+    {
+      "table_name": "verbos_rae",
+      "name": "verbos_rae_infinitivo_not_null",
+      "type": "n",
+      "definition": "NOT NULL infinitivo"
+    },
+    {
+      "table_name": "verbos_rae",
+      "name": "verbos_rae_pkey",
+      "type": "p",
+      "definition": "PRIMARY KEY (infinitivo)"
+    },
+    {
+      "table_name": "versiones_poema",
+      "name": "versiones_poema_id_not_null",
+      "type": "n",
+      "definition": "NOT NULL id"
+    },
+    {
+      "table_name": "versiones_poema",
+      "name": "versiones_poema_pkey",
+      "type": "p",
+      "definition": "PRIMARY KEY (id)"
+    },
+    {
+      "table_name": "versiones_poema",
+      "name": "versiones_poema_poema_id_fkey",
+      "type": "f",
+      "definition": "FOREIGN KEY (poema_id) REFERENCES poemas(id) ON DELETE CASCADE"
+    },
+    {
+      "table_name": "versiones_poema",
+      "name": "versiones_poema_poema_id_not_null",
+      "type": "n",
+      "definition": "NOT NULL poema_id"
+    },
+    {
+      "table_name": "versos",
+      "name": "versos_estrofa_id_fkey",
+      "type": "f",
+      "definition": "FOREIGN KEY (estrofa_id) REFERENCES estrofas(id) ON DELETE CASCADE"
+    },
+    {
+      "table_name": "versos",
+      "name": "versos_estrofa_id_not_null",
+      "type": "n",
+      "definition": "NOT NULL estrofa_id"
+    },
+    {
+      "table_name": "versos",
+      "name": "versos_id_not_null",
+      "type": "n",
+      "definition": "NOT NULL id"
+    },
+    {
+      "table_name": "versos",
+      "name": "versos_numero_not_null",
+      "type": "n",
+      "definition": "NOT NULL numero"
+    },
+    {
+      "table_name": "versos",
+      "name": "versos_pkey",
+      "type": "p",
+      "definition": "PRIMARY KEY (id)"
+    }
+  ],
+  "indexes": [
+    {
+      "table_name": "autores",
+      "name": "autores_pkey",
+      "definition": "CREATE UNIQUE INDEX autores_pkey ON public.autores USING btree (id)"
+    },
+    {
+      "table_name": "autores",
+      "name": "idx_autores_nombre",
+      "definition": "CREATE INDEX idx_autores_nombre ON public.autores USING btree (nombre)"
+    },
+    {
+      "table_name": "autores",
+      "name": "unique_usuario_autor",
+      "definition": "CREATE UNIQUE INDEX unique_usuario_autor ON public.autores USING btree (usuario_id)"
+    },
+    {
+      "table_name": "colecciones",
+      "name": "colecciones_nombre_key",
+      "definition": "CREATE UNIQUE INDEX colecciones_nombre_key ON public.colecciones USING btree (nombre)"
+    },
+    {
+      "table_name": "colecciones",
+      "name": "colecciones_pkey",
+      "definition": "CREATE UNIQUE INDEX colecciones_pkey ON public.colecciones USING btree (id)"
+    },
+    {
+      "table_name": "diccionario_palabras",
+      "name": "diccionario_palabras_pkey",
+      "definition": "CREATE UNIQUE INDEX diccionario_palabras_pkey ON public.diccionario_palabras USING btree (id)"
+    },
+    {
+      "table_name": "diccionario_palabras",
+      "name": "diccionario_palabras_texto_key",
+      "definition": "CREATE UNIQUE INDEX diccionario_palabras_texto_key ON public.diccionario_palabras USING btree (texto)"
+    },
+    {
+      "table_name": "diccionario_palabras",
+      "name": "idx_diccionario_texto",
+      "definition": "CREATE UNIQUE INDEX idx_diccionario_texto ON public.diccionario_palabras USING btree (texto)"
+    },
+    {
+      "table_name": "diccionario_palabras",
+      "name": "unique_texto",
+      "definition": "CREATE UNIQUE INDEX unique_texto ON public.diccionario_palabras USING btree (texto)"
+    },
+    {
+      "table_name": "estrofas",
+      "name": "estrofas_pkey",
+      "definition": "CREATE UNIQUE INDEX estrofas_pkey ON public.estrofas USING btree (id)"
+    },
+    {
+      "table_name": "estrofas",
+      "name": "idx_estrofas_poema_id",
+      "definition": "CREATE INDEX idx_estrofas_poema_id ON public.estrofas USING btree (poema_id)"
+    },
+    {
+      "table_name": "fallos_rae",
+      "name": "fallos_rae_pkey",
+      "definition": "CREATE UNIQUE INDEX fallos_rae_pkey ON public.fallos_rae USING btree (texto)"
+    },
+    {
+      "table_name": "mapa_conjugaciones",
+      "name": "idx_mapa_conjugaciones_forma",
+      "definition": "CREATE INDEX idx_mapa_conjugaciones_forma ON public.mapa_conjugaciones USING btree (forma_conjugada)"
+    },
+    {
+      "table_name": "mapa_conjugaciones",
+      "name": "mapa_conjugaciones_pkey",
+      "definition": "CREATE UNIQUE INDEX mapa_conjugaciones_pkey ON public.mapa_conjugaciones USING btree (forma_conjugada)"
+    },
+    {
+      "table_name": "nacionalidades",
+      "name": "idx_nacionalidades_qid",
+      "definition": "CREATE INDEX idx_nacionalidades_qid ON public.nacionalidades USING btree (codigo_wikidata)"
+    },
+    {
+      "table_name": "nacionalidades",
+      "name": "nacionalidades_codigo_wikidata_key",
+      "definition": "CREATE UNIQUE INDEX nacionalidades_codigo_wikidata_key ON public.nacionalidades USING btree (codigo_wikidata)"
+    },
+    {
+      "table_name": "nacionalidades",
+      "name": "nacionalidades_nombre_pais_key",
+      "definition": "CREATE UNIQUE INDEX nacionalidades_nombre_pais_key ON public.nacionalidades USING btree (nombre_pais)"
+    },
+    {
+      "table_name": "nacionalidades",
+      "name": "nacionalidades_pkey",
+      "definition": "CREATE UNIQUE INDEX nacionalidades_pkey ON public.nacionalidades USING btree (id)"
+    },
+    {
+      "table_name": "palabras",
+      "name": "idx_palabras_diccionario_id",
+      "definition": "CREATE INDEX idx_palabras_diccionario_id ON public.palabras USING btree (palabra_id)"
+    },
+    {
+      "table_name": "palabras",
+      "name": "idx_palabras_verso_id",
+      "definition": "CREATE INDEX idx_palabras_verso_id ON public.palabras USING btree (verso_id)"
+    },
+    {
+      "table_name": "palabras",
+      "name": "palabras_pkey",
+      "definition": "CREATE UNIQUE INDEX palabras_pkey ON public.palabras USING btree (id)"
+    },
+    {
+      "table_name": "poema_coleccion",
+      "name": "poema_coleccion_pkey",
+      "definition": "CREATE UNIQUE INDEX poema_coleccion_pkey ON public.poema_coleccion USING btree (poema_id, coleccion_id)"
+    },
+    {
+      "table_name": "poema_temas",
+      "name": "idx_poema_temas_poema_id",
+      "definition": "CREATE INDEX idx_poema_temas_poema_id ON public.poema_temas USING btree (poema_id)"
+    },
+    {
+      "table_name": "poema_temas",
+      "name": "idx_poema_temas_tema_id",
+      "definition": "CREATE INDEX idx_poema_temas_tema_id ON public.poema_temas USING btree (tema_id)"
+    },
+    {
+      "table_name": "poema_temas",
+      "name": "poema_temas_pkey",
+      "definition": "CREATE UNIQUE INDEX poema_temas_pkey ON public.poema_temas USING btree (poema_id, tema_id)"
+    },
+    {
+      "table_name": "poema_usuario_metricas",
+      "name": "poema_usuario_metricas_pkey",
+      "definition": "CREATE UNIQUE INDEX poema_usuario_metricas_pkey ON public.poema_usuario_metricas USING btree (id)"
+    },
+    {
+      "table_name": "poema_usuario_metricas",
+      "name": "unique_usuario_poema",
+      "definition": "CREATE UNIQUE INDEX unique_usuario_poema ON public.poema_usuario_metricas USING btree (user_id, poema_id)"
+    },
+    {
+      "table_name": "poemas",
+      "name": "idx_poemas_busqueda_full",
+      "definition": "CREATE INDEX idx_poemas_busqueda_full ON public.poemas USING gin (busqueda_vector)"
+    },
+    {
+      "table_name": "poemas",
+      "name": "idx_poemas_embedding",
+      "definition": "CREATE INDEX idx_poemas_embedding ON public.poemas USING hnsw (embedding vector_cosine_ops)"
+    },
+    {
+      "table_name": "poemas",
+      "name": "idx_poemas_titulo_trgm",
+      "definition": "CREATE INDEX idx_poemas_titulo_trgm ON public.poemas USING gin (titulo gin_trgm_ops)"
+    },
+    {
+      "table_name": "poemas",
+      "name": "poemas_pkey",
+      "definition": "CREATE UNIQUE INDEX poemas_pkey ON public.poemas USING btree (id)"
+    },
+    {
+      "table_name": "relaciones_poemas",
+      "name": "relaciones_poemas_pkey",
+      "definition": "CREATE UNIQUE INDEX relaciones_poemas_pkey ON public.relaciones_poemas USING btree (id)"
+    },
+    {
+      "table_name": "temas",
+      "name": "temas_pkey",
+      "definition": "CREATE UNIQUE INDEX temas_pkey ON public.temas USING btree (id)"
+    },
+    {
+      "table_name": "temas",
+      "name": "temas_slug_key",
+      "definition": "CREATE UNIQUE INDEX temas_slug_key ON public.temas USING btree (slug)"
+    },
+    {
+      "table_name": "tipos_metricos",
+      "name": "tipos_metricos_nombre_key",
+      "definition": "CREATE UNIQUE INDEX tipos_metricos_nombre_key ON public.tipos_metricos USING btree (nombre)"
+    },
+    {
+      "table_name": "tipos_metricos",
+      "name": "tipos_metricos_pkey",
+      "definition": "CREATE UNIQUE INDEX tipos_metricos_pkey ON public.tipos_metricos USING btree (id)"
+    },
+    {
+      "table_name": "tipos_rima",
+      "name": "tipos_rima_nombre_key",
+      "definition": "CREATE UNIQUE INDEX tipos_rima_nombre_key ON public.tipos_rima USING btree (nombre)"
+    },
+    {
+      "table_name": "tipos_rima",
+      "name": "tipos_rima_pkey",
+      "definition": "CREATE UNIQUE INDEX tipos_rima_pkey ON public.tipos_rima USING btree (id)"
+    },
+    {
+      "table_name": "usuarios",
+      "name": "idx_usuarios_email",
+      "definition": "CREATE INDEX idx_usuarios_email ON public.usuarios USING btree (email)"
+    },
+    {
+      "table_name": "usuarios",
+      "name": "idx_usuarios_nombre",
+      "definition": "CREATE INDEX idx_usuarios_nombre ON public.usuarios USING btree (nombre)"
+    },
+    {
+      "table_name": "usuarios",
+      "name": "usuarios_email_key",
+      "definition": "CREATE UNIQUE INDEX usuarios_email_key ON public.usuarios USING btree (email)"
+    },
+    {
+      "table_name": "usuarios",
+      "name": "usuarios_pkey",
+      "definition": "CREATE UNIQUE INDEX usuarios_pkey ON public.usuarios USING btree (id)"
+    },
+    {
+      "table_name": "verbos_rae",
+      "name": "verbos_rae_pkey",
+      "definition": "CREATE UNIQUE INDEX verbos_rae_pkey ON public.verbos_rae USING btree (infinitivo)"
+    },
+    {
+      "table_name": "versiones_poema",
+      "name": "versiones_poema_pkey",
+      "definition": "CREATE UNIQUE INDEX versiones_poema_pkey ON public.versiones_poema USING btree (id)"
+    },
+    {
+      "table_name": "versos",
+      "name": "idx_versos_contenido_trgm",
+      "definition": "CREATE INDEX idx_versos_contenido_trgm ON public.versos USING gin (contenido gin_trgm_ops)"
+    },
+    {
+      "table_name": "versos",
+      "name": "idx_versos_estrofa_id",
+      "definition": "CREATE INDEX idx_versos_estrofa_id ON public.versos USING btree (estrofa_id)"
+    },
+    {
+      "table_name": "versos",
+      "name": "versos_pkey",
+      "definition": "CREATE UNIQUE INDEX versos_pkey ON public.versos USING btree (id)"
+    }
+  ]
+}
