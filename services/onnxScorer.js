@@ -1,145 +1,322 @@
-const fs = require('fs');
-const path = require('path');
-const ort = require('onnxruntime-node');
+"use strict";
 
-const WORD_RE = /[a-záéíóúüñ]+/gi;
-const VOWEL_GROUP_RE = /[aeiouáéíóúü]+/gi;
-const PUNCT_RE = /[,.;:!?¡¿…—\-]/g;
+const fs = require("node:fs");
+const path = require("node:path");
+const ort = require("onnxruntime-node");
 
-const DEFAULT_FEATURES = [
-  'chars',
-  'words',
-  'verses',
-  'stanzas',
-  'avg_chars_per_verse',
-  'short_verse_ratio',
-  'lexical_diversity',
-  'exclamation_density',
-  'question_density',
-  'punctuation_density',
-  'uppercase_ratio',
-  'avg_syllables_per_word',
-  'ending_echo_ratio',
-];
+const WORD_GLOBAL_RE = /[a-záéíóúüñ]+/gi;
+const WORD_LOCAL_RE = /[a-záéíóúüñ]+/i;
 
 function normNfc(text) {
-  return String(text || '')
-    .normalize('NFC')
-    .replace(/\r\n/g, '\n')
-    .replace(/\r/g, '\n')
-    .replace(/\n[ \t]*\n+/g, '\n\n')
-    .trim();
+  return String(text ?? "")
+    .normalize("NFC")
+    .replace(/\r\n/g, "\n")
+    .replace(/\r/g, "\n");
 }
 
-function extractFeaturesMap(text) {
-  const t = normNfc(text);
-  const chars = t.length;
-  const words = t.match(WORD_RE) || [];
-  const nWords = words.length;
-
-  const verses = t.split('\n').map((v) => v.trim()).filter(Boolean);
-  const nVerses = verses.length;
-
-  const stanzas = t.split('\n\n').map((e) => e.trim()).filter(Boolean);
-  const nStanzas = stanzas.length;
-
-  const avgCharsPerVerse = chars / Math.max(nVerses, 1);
-  const shortVerseRatio = verses.filter((v) => v.length < 35).length / Math.max(nVerses, 1);
-
-  const lowerWords = words.map((w) => w.toLowerCase());
-  const lexicalDiversity = new Set(lowerWords).size / Math.max(nWords, 1);
-
-  const denomChars = Math.max(chars, 1);
-  const exclamationDensity = (((t.match(/!/g) || []).length + (t.match(/¡/g) || []).length) / denomChars) * 100;
-  const questionDensity = (((t.match(/\?/g) || []).length + (t.match(/¿/g) || []).length) / denomChars) * 100;
-  const punctuationDensity = ((t.match(PUNCT_RE) || []).length / denomChars) * 100;
-
-  const alphaChars = [...t].filter((c) => /\p{L}/u.test(c));
-  const upperChars = alphaChars.filter((c) => c === c.toUpperCase() && c !== c.toLowerCase()).length;
-  const uppercaseRatio = upperChars / Math.max(alphaChars.length, 1);
-
-  const syllables = words.reduce((acc, w) => acc + Math.max(1, (w.match(VOWEL_GROUP_RE) || []).length), 0);
-  const avgSyllablesPerWord = syllables / Math.max(nWords, 1);
-
-  const endings = verses.filter((v) => v.length >= 3).map((v) => v.slice(-3).toLowerCase());
-  const endingEchoRatio = endings.length >= 2 ? 1 - new Set(endings).size / endings.length : 0;
-
-  const map = {
-    chars,
-    words: nWords,
-    verses: nVerses,
-    stanzas: nStanzas,
-    avg_chars_per_verse: avgCharsPerVerse,
-    short_verse_ratio: shortVerseRatio,
-    lexical_diversity: lexicalDiversity,
-    exclamation_density: exclamationDensity,
-    question_density: questionDensity,
-    punctuation_density: punctuationDensity,
-    uppercase_ratio: uppercaseRatio,
-    avg_syllables_per_word: avgSyllablesPerWord,
-    ending_echo_ratio: endingEchoRatio,
-  };
-
-  for (const k of Object.keys(map)) {
-    if (!Number.isFinite(map[k])) map[k] = 0;
-  }
-  return map;
+function stripAccentsBasic(word) {
+  const placeholder = "__enie__";
+  const replaced = word.toLowerCase().replace(/ñ/g, placeholder);
+  const stripped = replaced
+    .normalize("NFD")
+    .replace(/\p{Mn}/gu, "");
+  return stripped.replaceAll(placeholder, "ñ");
 }
 
-class OrfeoOnnxScorer {
-  constructor(artifactsDir = path.join(__dirname, '..', 'artifacts_onnx')) {
-    const contractPath = path.join(artifactsDir, 'feature_contract.json');
-    const contract = fs.existsSync(contractPath)
-      ? JSON.parse(fs.readFileSync(contractPath, 'utf8'))
-      : {};
+function extractTokens(text) {
+  const matches = text.toLowerCase().match(WORD_GLOBAL_RE);
+  return matches ? matches.map((t) => t.toLowerCase()) : [];
+}
 
-    this.modelFile = contract.model_file || 'orfeo_clasico_rae_v2.onnx';
-    this.modelPath = path.join(artifactsDir, this.modelFile);
-    this.featureNames = contract.feature_names || DEFAULT_FEATURES;
-    this.targets = contract.targets || ['eco', 'transgresion', 'katarsis'];
-    const [clipMin, clipMax] = contract.clip_range || [0, 100];
-    this.clipMin = Number(clipMin);
-    this.clipMax = Number(clipMax);
-    this.inputName = contract.input_name || 'features';
-    this.session = null;
-  }
+function verseEndingKey(verse, suffixLen = 3, stripAccents = true) {
+  const matches = extractTokens(verse);
+  if (matches.length === 0) return "";
+  const lastRaw = matches[matches.length - 1];
+  const last = stripAccents ? stripAccentsBasic(lastRaw) : lastRaw;
+  return last.length >= suffixLen ? last.slice(-suffixLen) : last;
+}
 
-  async init() {
-    if (this.session) return;
-    this.session = await ort.InferenceSession.create(this.modelPath, {
-      executionProviders: ['cpu'],
-    });
-    if (this.session.inputNames && this.session.inputNames.length > 0) {
-      this.inputName = this.session.inputNames[0];
+function buildTfidfVector(tokens, tfidfMeta) {
+  const {
+    vocab,
+    idf,
+    ngram_range: ngramRange,
+    sublinear_tf: sublinearTf,
+    norm,
+  } = tfidfMeta;
+  const vocabSize = tfidfMeta.vocab_size ?? idf.length;
+  const minN = Array.isArray(ngramRange) ? ngramRange[0] : 1;
+  const maxN = Array.isArray(ngramRange) ? ngramRange[1] : 1;
+
+  const tfCounts = new Map();
+
+  for (let i = 0; i < tokens.length; i++) {
+    let gram = "";
+    for (let n = 1; n <= maxN; n++) {
+      const idx = i + n - 1;
+      if (idx >= tokens.length) break;
+      gram = n === 1 ? tokens[idx] : `${gram} ${tokens[idx]}`;
+      if (n >= minN) {
+        const termId = vocab[gram];
+        if (termId !== undefined) {
+          tfCounts.set(termId, (tfCounts.get(termId) ?? 0) + 1);
+        }
+      }
     }
   }
 
-  async scoreText(texto) {
-    await this.init();
+  const vec = new Float64Array(vocabSize);
+  let normSq = 0;
 
-    const featMap = extractFeaturesMap(texto);
-    const vector = Float32Array.from(this.featureNames.map((name) => Number(featMap[name] || 0)));
-    const tensor = new ort.Tensor('float32', vector, [1, vector.length]);
+  for (const [termId, count] of tfCounts.entries()) {
+    const tf = sublinearTf ? 1 + Math.log(count) : count;
+    const weight = tf * (idf[termId] ?? 1);
+    vec[termId] = weight;
+    if (norm === "l2") {
+      normSq += weight * weight;
+    }
+  }
 
-    const outputs = await this.session.run({ [this.inputName]: tensor });
-    const outputName = this.session.outputNames[0];
-    const raw = outputs[outputName].data;
+  if (norm === "l2" && normSq > 0) {
+    const invNorm = 1 / Math.sqrt(normSq);
+    for (let i = 0; i < vocabSize; i++) {
+      vec[i] *= invNorm;
+    }
+  }
 
-    const clip = (v) => Math.min(this.clipMax, Math.max(this.clipMin, Number(v)));
-    const scores = {};
-    this.targets.forEach((target, i) => {
-      scores[target] = Number(clip(raw[i]).toFixed(2));
+  return vec;
+}
+
+function projectSvd(tfidfVec, svdMeta) {
+  const { n_components: nComp, components } = svdMeta;
+  const out = new Float32Array(nComp);
+  const vocabSize = tfidfVec.length;
+
+  for (let c = 0; c < nComp; c++) {
+    const row = components[c];
+    let acc = 0;
+    const limit = Math.min(vocabSize, row.length);
+    for (let j = 0; j < limit; j++) {
+      const v = tfidfVec[j];
+      if (v !== 0) acc += v * row[j];
+    }
+    out[c] = acc;
+  }
+
+  return out;
+}
+
+function extractStructFeatures({ titulo = "", texto = "" }, preprocessMeta) {
+  const normTitle = normNfc(titulo);
+  const normText = normNfc(texto);
+
+  const stanzas = normText.split(/\n\n+/).filter((s) => s.trim().length > 0);
+  const verses = normText
+    .split("\n")
+    .map((v) => v.trim())
+    .filter((v) => v.length > 0);
+
+  const tokens = extractTokens(normText);
+  const titleTokens = new Set(
+    extractTokens(normTitle).filter((t) => t.length > 2)
+  );
+
+  const numEstrofas = stanzas.length;
+  const numVersos = verses.length;
+  const nTok = tokens.length;
+  const charsTotal = normText.length;
+
+  const counts = new Map();
+  for (const tok of tokens) {
+    counts.set(tok, (counts.get(tok) ?? 0) + 1);
+  }
+
+  const uniqueTok = counts.size;
+  let hapax = 0;
+  for (const c of counts.values()) {
+    if (c === 1) hapax++;
+  }
+
+  const lexicalRep = nTok ? 1 - uniqueTok / nTok : 0;
+  const hapaxRatio = nTok ? hapax / nTok : 0;
+
+  let titleOverlap = 0;
+  if (titleTokens.size > 0) {
+    let hits = 0;
+    for (const t of titleTokens) {
+      if (counts.has(t)) hits++;
+    }
+    titleOverlap = hits / titleTokens.size;
+  }
+
+  const suffixLen = preprocessMeta?.ending_suffix_len ?? 3;
+  const stripAccents = preprocessMeta?.ending_accent_strip ?? true;
+  const endings = verses
+    .map((v) => verseEndingKey(v, suffixLen, stripAccents))
+    .filter(Boolean);
+
+  let endingPairRatio = 0;
+  let endingUniqueRatio = 1;
+  if (endings.length >= 2) {
+    const endCounts = new Map();
+    for (const e of endings) {
+      endCounts.set(e, (endCounts.get(e) ?? 0) + 1);
+    }
+    let paired = 0;
+    for (const c of endCounts.values()) {
+      paired += (c * (c - 1)) / 2;
+    }
+    const maxPairs = (endings.length * (endings.length - 1)) / 2;
+    endingPairRatio = maxPairs > 0 ? paired / maxPairs : 0;
+    endingUniqueRatio = endCounts.size / endings.length;
+  }
+
+  const verseLens = verses.map((v) => extractTokens(v).length);
+  const versosPorEstrofa = numEstrofas > 0 ? numVersos / numEstrofas : 0;
+  const palabrasPorVerso =
+    verseLens.length > 0
+      ? verseLens.reduce((a, b) => a + b, 0) / verseLens.length
+      : 0;
+
+  let stdPalabrasVerso = 0;
+  if (verseLens.length > 1) {
+    const mean = palabrasPorVerso;
+    const variance =
+      verseLens.reduce((acc, v) => acc + (v - mean) ** 2, 0) / verseLens.length;
+    stdPalabrasVerso = Math.sqrt(variance);
+  }
+
+  let shiftStartEnd = 0;
+  if (nTok >= 4) {
+    const q = Math.max(1, Math.floor(nTok / 4));
+    const sStart = new Set(tokens.slice(0, q));
+    const sEnd = new Set(tokens.slice(-q));
+    const union = new Set([...sStart, ...sEnd]);
+    let inter = 0;
+    for (const t of sStart) {
+      if (sEnd.has(t)) inter++;
+    }
+    shiftStartEnd = union.size > 0 ? 1 - inter / union.size : 0;
+  }
+
+  return [
+    numEstrofas,
+    numVersos,
+    charsTotal,
+    nTok,
+    versosPorEstrofa,
+    palabrasPorVerso,
+    stdPalabrasVerso,
+    lexicalRep,
+    hapaxRatio,
+    titleOverlap,
+    endingPairRatio,
+    endingUniqueRatio,
+    shiftStartEnd,
+  ];
+}
+
+class OrfeoOnnxScorer {
+  constructor({ meta, session, inputName, outputName }) {
+    this.meta = meta;
+    this.session = session;
+    this.inputName = inputName;
+    this.outputName = outputName;
+  }
+
+  static async create(artifactsDir = path.resolve(__dirname, "artifacts_v1")) {
+    const jsonPath = path.join(artifactsDir, "tfidf_svd.json");
+    const meta = JSON.parse(fs.readFileSync(jsonPath, "utf8"));
+
+    const onnxFile = meta.onnx_file || "orfeo_destilado_v1.onnx";
+    const onnxPath = path.join(artifactsDir, onnxFile);
+
+    const session = await ort.InferenceSession.create(onnxPath, {
+      executionProviders: ["cpu"],
     });
 
-    return {
-      eco: scores.eco ?? 0,
-      transgresion: scores.transgresion ?? 0,
-      katarsis: scores.katarsis ?? 0,
-      scores,
-      model_file: this.modelFile,
-      clip_range: [this.clipMin, this.clipMax],
-    };
+    const inputName =
+      (session.inputNames && session.inputNames[0]) ||
+      Object.keys(session.inputMetadata)[0];
+    const outputName =
+      (session.outputNames && session.outputNames[0]) ||
+      Object.keys(session.outputMetadata)[0];
+
+    return new OrfeoOnnxScorer({ meta, session, inputName, outputName });
+  }
+
+  buildFeatureVector(poema) {
+    const normText = normNfc(poema.texto ?? "");
+    const tokens = extractTokens(normText);
+
+    const tfidfVec = buildTfidfVector(tokens, this.meta.tfidf);
+    const svdVec = projectSvd(tfidfVec, this.meta.svd);
+
+    const structRaw = extractStructFeatures(poema, this.meta.preprocess);
+    const { mean, scale } = this.meta.struct_scaler;
+    const structScaled = structRaw.map((val, idx) => {
+      const m = mean[idx] ?? 0;
+      const s = scale[idx] ?? 1;
+      return s !== 0 ? (val - m) / s : 0;
+    });
+
+    const layout = this.meta.feature_layout;
+    const totalDim = layout?.total_dim ?? svdVec.length + structScaled.length;
+    const features = new Float32Array(totalDim);
+
+    const svdOffset = layout?.svd_offset ?? 0;
+    const structOffset = layout?.struct_offset ?? svdVec.length;
+
+    features.set(svdVec, svdOffset);
+    for (let i = 0; i < structScaled.length; i++) {
+      features[structOffset + i] = structScaled[i];
+    }
+
+    return features;
+  }
+
+  async scoreBatch(poemas) {
+    if (!Array.isArray(poemas) || poemas.length === 0) return [];
+
+    const totalDim = this.meta.feature_layout.total_dim;
+    const batchData = new Float32Array(poemas.length * totalDim);
+
+    for (let i = 0; i < poemas.length; i++) {
+      const vec = this.buildFeatureVector(poemas[i]);
+      batchData.set(vec, i * totalDim);
+    }
+
+    const tensor = new ort.Tensor("float32", batchData, [
+      poemas.length,
+      totalDim,
+    ]);
+    const results = await this.session.run({ [this.inputName]: tensor });
+    const rawData = results[this.outputName].data;
+    const targets = this.meta.targets ?? ["eco", "transgresion", "katarsis"];
+    const nTargets = targets.length;
+
+    const clamp = (v) => Math.max(0, Math.min(100, Number(v)));
+
+    return poemas.map((_, i) => {
+      const base = i * nTargets;
+      const scores = {};
+      for (let t = 0; t < nTargets; t++) {
+        scores[targets[t]] = clamp(rawData[base + t]);
+      }
+      return {
+        model_version: this.meta.model_version ?? "camino-c-v1",
+        scores,
+      };
+    });
+  }
+
+  async scoreOne(poema) {
+    const [res] = await this.scoreBatch([poema]);
+    return res;
   }
 }
 
-module.exports = { OrfeoOnnxScorer, extractFeaturesMap };
+module.exports = {
+  OrfeoOnnxScorer,
+  WORD_LOCAL_RE,
+};

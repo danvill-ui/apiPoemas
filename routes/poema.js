@@ -1,13 +1,26 @@
 const express = require('express');
-const path = require('path');
 const router = express.Router();
+const crypto = require('node:crypto');
 const pool = require('../db/connection');
 const { obtenerVersoAleatorio } = require('../services/versoService');
 const { PoemaScoreService } = require('../services/poemaScoreService');
+
 const poemaScoreService = new PoemaScoreService();
 
-// Variable global para mantener el modelo cargado en memoria
-let orfeoPipeline = null;
+function computeTextHash(texto) {
+  const norm = String(texto ?? '')
+    .normalize('NFC')
+    .replace(/\r\n/g, '\n')
+    .replace(/\r/g, '\n')
+    .trim();
+  return crypto.createHash('sha256').update(norm, 'utf8').digest('hex').slice(0, 16);
+}
+
+function toIntScore(value, { min = 0, max = 100 } = {}) {
+  const num = Number(value);
+  if (!Number.isFinite(num)) return min;
+  return Math.min(max, Math.max(min, Math.round(num)));
+}
 
 async function esAdmin(client, { userId, email } = {}) {
   const numericId = Number(userId);
@@ -94,7 +107,8 @@ function clasificarEtimologia(rawText) {
   return 'otros';
 }
 
-// --- RUTA /search ---
+// --- RUTAS ESTÁTICAS / CON NOMBRE (antes de /:id) ---
+
 router.get('/search', async (req, res) => {
   const queryTerm = req.query.q || '';
   const temasParam = req.query.temas || '';
@@ -155,7 +169,6 @@ router.get('/search', async (req, res) => {
     const countResult = await client.query(countQuery, params);
     const totalItems = parseInt(countResult.rows[0].total, 10);
 
-    // 1º Media más alta (DESC), 2º Fecha de fallecimiento más antigua (ASC)
     const dataQuery = `
       SELECT
         p.id AS poema_id,
@@ -171,34 +184,30 @@ router.get('/search', async (req, res) => {
       FROM public.poemas p
       LEFT JOIN public.autores a ON p.autor_id = a.id
       ${whereClause}
-    ORDER BY
-  -- 1º Penaliza poemas sin métricas válidas o con las 3 métricas en 0 (0 = normal, 1 = penalizado)
-  CASE
-    WHEN (
-      (CASE WHEN p.eco IS NOT NULL THEN 1 ELSE 0 END) +
-      (CASE WHEN p.transgresion IS NOT NULL THEN 1 ELSE 0 END) +
-      (CASE WHEN p.katarsis IS NOT NULL THEN 1 ELSE 0 END)
-    ) = 0 THEN 1
-    WHEN COALESCE(p.eco, 0) = 0
-     AND COALESCE(p.transgresion, 0) = 0
-     AND COALESCE(p.katarsis, 0) = 0 THEN 1
-    ELSE 0
-  END ASC,
-  -- 2º Media aritmética de métricas disponibles (DESC)
-  (
-    (COALESCE(p.eco, 0) + COALESCE(p.transgresion, 0) + COALESCE(p.katarsis, 0))
-    / NULLIF(
-        (CASE WHEN p.eco IS NOT NULL THEN 1 ELSE 0 END) +
-        (CASE WHEN p.transgresion IS NOT NULL THEN 1 ELSE 0 END) +
-        (CASE WHEN p.katarsis IS NOT NULL THEN 1 ELSE 0 END),
-        0
-      )
-  ) DESC NULLS LAST,
-  -- 3º Fecha de fallecimiento del autor más antigua (ASC)
-  a.fecha_fallecimiento ASC NULLS LAST,
-  -- 4º Desempate determinista
-  p.id ASC
-LIMIT $${paramIndex} OFFSET $${paramIndex + 1};
+      ORDER BY
+        CASE
+          WHEN (
+            (CASE WHEN p.eco IS NOT NULL THEN 1 ELSE 0 END) +
+            (CASE WHEN p.transgresion IS NOT NULL THEN 1 ELSE 0 END) +
+            (CASE WHEN p.katarsis IS NOT NULL THEN 1 ELSE 0 END)
+          ) = 0 THEN 1
+          WHEN COALESCE(p.eco, 0) = 0
+           AND COALESCE(p.transgresion, 0) = 0
+           AND COALESCE(p.katarsis, 0) = 0 THEN 1
+          ELSE 0
+        END ASC,
+        (
+          (COALESCE(p.eco, 0) + COALESCE(p.transgresion, 0) + COALESCE(p.katarsis, 0))
+          / NULLIF(
+              (CASE WHEN p.eco IS NOT NULL THEN 1 ELSE 0 END) +
+              (CASE WHEN p.transgresion IS NOT NULL THEN 1 ELSE 0 END) +
+              (CASE WHEN p.katarsis IS NOT NULL THEN 1 ELSE 0 END),
+              0
+            )
+        ) DESC NULLS LAST,
+        a.fecha_fallecimiento ASC NULLS LAST,
+        p.id ASC
+      LIMIT $${paramIndex} OFFSET $${paramIndex + 1};
     `;
 
     const queryParams = [...params, limit, offset];
@@ -218,7 +227,275 @@ LIMIT $${paramIndex} OFFSET $${paramIndex + 1};
   }
 });
 
-// --- RUTA / ---
+router.get('/cuenta/total', async (req, res) => {
+  let client;
+  try {
+    client = await pool.connect();
+    const result = await client.query('SELECT COUNT(*) FROM poemas');
+    res.json({ total: parseInt(result.rows[0].count, 10) });
+  } catch (err) {
+    console.error('Error al contar poemas:', err.message);
+    res.status(500).json({ error: 'Error' });
+  } finally {
+    if (client) client.release();
+  }
+});
+
+router.get('/top/analisis', async (req, res) => {
+  let client;
+  try {
+    client = await pool.connect();
+    const query = `
+      SELECT p.id AS poema_id, p.titulo, a.nombre AS autor, a.imagen_url,
+             p.transgresion, p.eco, p.katarsis, v.contenido AS primer_verso
+      FROM public.poemas p
+      JOIN public.autores a ON p.autor_id = a.id
+      JOIN public.estrofas e ON p.id = e.poema_id AND e.numero = 1
+      JOIN public.versos v ON e.id = v.estrofa_id AND v.numero = 1
+      ORDER BY RANDOM()
+      LIMIT 20
+    `;
+    const result = await client.query(query);
+    res.json(result.rows);
+  } catch (err) {
+    console.error('Error en top análisis:', err.message);
+    res.status(500).json({ error: 'Error' });
+  } finally {
+    if (client) client.release();
+  }
+});
+
+router.post('/guardar-version', async (req, res) => {
+  const {
+    userId = null,
+    email = null,
+    poemId = null,
+    poemaId: bodyPoemaId = null,
+    titulo = 'Poema sin título',
+    contenido = '',
+    plainText,
+    editorStateJSON = null,
+    modoDirecto = false,
+    sinVersiones = false,
+    publicar = false,
+  } = req.body || {};
+
+  const numericUserId = Number(userId);
+  const hasValidUserId = Number.isInteger(numericUserId) && numericUserId > 0;
+  const normalizedEmail = typeof email === 'string' ? email.trim().toLowerCase() : '';
+
+  if (!hasValidUserId && !normalizedEmail) {
+    return res.status(400).json({ error: 'userId o email válido es obligatorio' });
+  }
+
+  const textoFinal = typeof contenido === 'string' ? contenido : plainText || '';
+  const tituloFinal = String(titulo || 'Poema sin título').trim() || 'Poema sin título';
+  const rawId = poemId ?? bodyPoemaId;
+
+  let client;
+  try {
+    client = await pool.connect();
+  } catch (connErr) {
+    return res.status(500).json({
+      error: 'Error de conexión con la base de datos',
+      detalle: connErr.message,
+    });
+  }
+
+  try {
+    await client.query('BEGIN');
+
+    let autorId = null;
+    let usuarioRow = null;
+
+    if (hasValidUserId) {
+      const userRes = await client.query(
+        'SELECT id, nombre, email, rol FROM public.usuarios WHERE id = $1',
+        [numericUserId]
+      );
+      if (userRes.rowCount > 0) usuarioRow = userRes.rows[0];
+    }
+
+    if (!usuarioRow && normalizedEmail) {
+      const byEmailRes = await client.query(
+        'SELECT id, nombre, email, rol FROM public.usuarios WHERE LOWER(TRIM(email)) = $1',
+        [normalizedEmail]
+      );
+      if (byEmailRes.rowCount > 0) usuarioRow = byEmailRes.rows[0];
+    }
+
+    if (usuarioRow) {
+      const autorRes = await client.query(
+        'SELECT id FROM public.autores WHERE usuario_id = $1',
+        [usuarioRow.id]
+      );
+      if (autorRes.rowCount > 0) {
+        autorId = autorRes.rows[0].id;
+      } else {
+        const nuevoAutor = await client.query(
+          'INSERT INTO public.autores (nombre, usuario_id) VALUES ($1, $2) RETURNING id',
+          [usuarioRow.nombre || `Usuario ${usuarioRow.id}`, usuarioRow.id]
+        );
+        autorId = nuevoAutor.rows[0].id;
+      }
+    } else if (hasValidUserId) {
+      const autorByIdRes = await client.query(
+        'SELECT id FROM public.autores WHERE id = $1',
+        [numericUserId]
+      );
+      if (autorByIdRes.rowCount === 0) {
+        await client.query('ROLLBACK');
+        return res.status(404).json({ error: 'Usuario o autor no encontrado' });
+      }
+      autorId = autorByIdRes.rows[0].id;
+    } else {
+      await client.query('ROLLBACK');
+      return res.status(404).json({ error: 'Usuario o autor no encontrado' });
+    }
+
+    const admin = await esAdmin(client, {
+      userId: usuarioRow?.id ?? (hasValidUserId ? numericUserId : null),
+      email: usuarioRow?.email ?? normalizedEmail,
+    });
+
+    const parsedId =
+      rawId !== null && rawId !== undefined && rawId !== '' ? Number(rawId) : null;
+    let targetPoemId = Number.isInteger(parsedId) && parsedId > 0 ? parsedId : null;
+    let estadoActual = 'borrador';
+    let esPoemaAjeno = false;
+
+    const lexicalObj =
+      typeof editorStateJSON === 'string'
+        ? (() => {
+            try {
+              return JSON.parse(editorStateJSON);
+            } catch (_) {
+              return editorStateJSON;
+            }
+          })()
+        : editorStateJSON;
+
+    if (!targetPoemId) {
+      const analisisPayload = lexicalObj ? JSON.stringify({ lexical_state: lexicalObj }) : null;
+      const insertPoema = await client.query(
+        `INSERT INTO public.poemas (titulo, autor_id, estado, analisis_orfeo)
+         VALUES ($1, $2, 'borrador', $3::jsonb)
+         RETURNING id, titulo, autor_id, estado, fecha_creacion`,
+        [tituloFinal, autorId, analisisPayload]
+      );
+      targetPoemId = insertPoema.rows[0].id;
+      estadoActual = insertPoema.rows[0].estado || 'borrador';
+    } else {
+      const checkPoema = await client.query(
+        'SELECT id, autor_id, estado, analisis_orfeo FROM public.poemas WHERE id = $1',
+        [targetPoemId]
+      );
+      if (checkPoema.rowCount === 0) {
+        await client.query('ROLLBACK');
+        return res.status(404).json({ error: 'Poema no encontrado' });
+      }
+
+      esPoemaAjeno = checkPoema.rows[0].autor_id !== autorId;
+      if (esPoemaAjeno && !admin) {
+        await client.query('ROLLBACK');
+        return res.status(403).json({ error: 'El poema no pertenece a este usuario' });
+      }
+
+      estadoActual = checkPoema.rows[0].estado || 'borrador';
+
+      const analisisActual =
+        checkPoema.rows[0].analisis_orfeo && typeof checkPoema.rows[0].analisis_orfeo === 'object'
+          ? checkPoema.rows[0].analisis_orfeo
+          : {};
+
+      const siguienteAnalisis = lexicalObj
+        ? JSON.stringify({ ...analisisActual, lexical_state: lexicalObj })
+        : JSON.stringify(analisisActual);
+
+      await client.query(
+        `UPDATE public.poemas
+         SET titulo = $1,
+             analisis_orfeo = $2::jsonb
+         WHERE id = $3`,
+        [tituloFinal, siguienteAnalisis, targetPoemId]
+      );
+    }
+
+    const omitirVersiones = admin && (Boolean(modoDirecto) || Boolean(sinVersiones) || esPoemaAjeno);
+    let savedVersion = null;
+
+    if (!omitirVersiones) {
+      const versionInsert = await client.query(
+        `INSERT INTO public.versiones_poema (poema_id, contenido)
+         VALUES ($1, $2)
+         RETURNING *`,
+        [targetPoemId, textoFinal]
+      );
+      savedVersion = versionInsert.rows[0];
+
+      if (savedVersion?.id) {
+        if (publicar) {
+          await client.query(
+            `UPDATE public.poemas
+             SET estado = 'publicado',
+                 version_publicada_id = $1
+             WHERE id = $2`,
+            [savedVersion.id, targetPoemId]
+          );
+          estadoActual = 'publicado';
+        } else {
+          await client.query(
+            `UPDATE public.poemas
+             SET version_publicada_id = COALESCE(version_publicada_id, $1)
+             WHERE id = $2`,
+            [savedVersion.id, targetPoemId]
+          );
+        }
+      }
+    }
+
+    await client.query('SAVEPOINT sp_estructura');
+    try {
+      await reemplazarEstructuraPoema(client, targetPoemId, textoFinal);
+      await client.query('RELEASE SAVEPOINT sp_estructura');
+    } catch (structErr) {
+      await client.query('ROLLBACK TO SAVEPOINT sp_estructura');
+      console.warn('⚠️ Aviso al sincronizar estrofas/versos:', structErr.message);
+    }
+
+    await client.query('COMMIT');
+
+    return res.status(200).json({
+      ok: true,
+      poemId: targetPoemId,
+      titulo: tituloFinal,
+      estado: estadoActual,
+      version: savedVersion,
+      text_hash: computeTextHash(textoFinal),
+      omitirVersiones,
+    });
+  } catch (err) {
+    try {
+      await client.query('ROLLBACK');
+    } catch (_) {}
+    console.error('🔥 Error en /guardar-version:', {
+      message: err.message,
+      code: err.code,
+      detail: err.detail,
+      column: err.column,
+      table: err.table,
+    });
+    return res.status(500).json({
+      error: 'Error al guardar la versión del poema',
+      detalle: err.message,
+      code: err.code || null,
+      db_detail: err.detail || null,
+    });
+  } finally {
+    if (client) client.release();
+  }
+});
+
 router.get('/', async (req, res) => {
   let client;
   try {
@@ -237,10 +514,10 @@ router.get('/', async (req, res) => {
   }
 });
 
-// --- RUTA /:id/info ---
+// --- SUBRUTAS DE /:id (antes de GET /:id) ---
+
 router.get('/:id/info', async (req, res) => {
   const poemaId = parseInt(req.params.id, 10);
-
   if (Number.isNaN(poemaId)) {
     return res.status(400).json({ error: 'ID de poema inválido' });
   }
@@ -248,21 +525,18 @@ router.get('/:id/info', async (req, res) => {
   let client;
   try {
     client = await pool.connect();
-    const query = `
-      SELECT
-        p.titulo AS titulo_poema,
-        a.nombre AS autor_nombre
-      FROM public.poemas p
-      LEFT JOIN public.autores a ON p.autor_id = a.id
-      WHERE p.id = $1;
-    `;
-
-    const result = await client.query(query, [poemaId]);
-
+    const result = await client.query(
+      `SELECT
+         p.titulo AS titulo_poema,
+         a.nombre AS autor_nombre
+       FROM public.poemas p
+       LEFT JOIN public.autores a ON p.autor_id = a.id
+       WHERE p.id = $1`,
+      [poemaId]
+    );
     if (result.rows.length === 0) {
       return res.status(404).json({ error: 'Poema no encontrado' });
     }
-
     res.json(result.rows[0]);
   } catch (err) {
     console.error('🔥 Error al obtener info del poema:', err.message);
@@ -272,7 +546,90 @@ router.get('/:id/info', async (req, res) => {
   }
 });
 
-// --- RUTA /:id/verso-aleatorio ---
+router.get('/:id/versiones', async (req, res) => {
+  const poemaId = Number.parseInt(req.params.id, 10);
+  if (!Number.isInteger(poemaId) || poemaId <= 0) {
+    return res.status(400).json({ error: 'ID de poema inválido' });
+  }
+
+  const userId = req.query.userId ? Number.parseInt(req.query.userId, 10) : null;
+  const email = typeof req.query.email === 'string' ? req.query.email.trim().toLowerCase() : '';
+
+  let client;
+  try {
+    client = await pool.connect();
+
+    const poemaRes = await client.query(
+      `SELECT id, titulo, autor_id, estado, version_publicada_id
+       FROM public.poemas
+       WHERE id = $1`,
+      [poemaId]
+    );
+    if (poemaRes.rowCount === 0) {
+      return res.status(404).json({ error: 'Poema no encontrado' });
+    }
+
+    const poema = poemaRes.rows[0];
+
+    if (userId || email) {
+      const admin = await esAdmin(client, { userId, email });
+      let esAutor = false;
+
+      if (userId && Number.isInteger(userId) && userId > 0) {
+        const autorRes = await client.query(
+          `SELECT a.id
+           FROM public.autores a
+           LEFT JOIN public.usuarios u ON u.id = a.usuario_id
+           WHERE a.id = $1 OR a.usuario_id = $1`,
+          [userId]
+        );
+        esAutor = autorRes.rows.some((r) => r.id === poema.autor_id);
+      }
+
+      if (!esAutor && email) {
+        const autorEmailRes = await client.query(
+          `SELECT a.id
+           FROM public.autores a
+           JOIN public.usuarios u ON u.id = a.usuario_id
+           WHERE LOWER(TRIM(u.email)) = $1`,
+          [email]
+        );
+        esAutor = autorEmailRes.rows.some((r) => r.id === poema.autor_id);
+      }
+
+      if (!admin && !esAutor && poema.estado !== 'publicado') {
+        return res.status(403).json({ error: 'No tienes permiso para ver las versiones de este poema' });
+      }
+    }
+
+    const versionesRes = await client.query(
+      `SELECT *
+       FROM public.versiones_poema
+       WHERE poema_id = $1
+       ORDER BY id DESC`,
+      [poemaId]
+    );
+
+    res.set('Cache-Control', 'no-store');
+    return res.json({
+      poema_id: poema.id,
+      titulo: poema.titulo,
+      estado: poema.estado,
+      version_publicada_id: poema.version_publicada_id,
+      versiones: versionesRes.rows,
+    });
+  } catch (err) {
+    console.error('🔥 Error al obtener versiones del poema:', {
+      message: err.message,
+      code: err.code,
+      detail: err.detail,
+    });
+    return res.status(500).json({ error: 'Error interno', detalle: err.message });
+  } finally {
+    if (client) client.release();
+  }
+});
+
 router.get('/:id/verso-aleatorio', async (req, res) => {
   try {
     const useCache = req.query.nocache !== '1';
@@ -287,102 +644,32 @@ router.get('/:id/verso-aleatorio', async (req, res) => {
   }
 });
 
-// --- RUTA /:id (Sin N+1 en estrofas y versos + match de forma_metrica como string) ---
-router.get('/:id', async (req, res) => {
-  const poemaIdNum = Number(req.params.id);
-  if (!Number.isInteger(poemaIdNum) || poemaIdNum <= 0) {
-    return res.status(400).json({ error: 'ID de poema inválido' });
-  }
-
-  let client;
-  try {
-    client = await pool.connect();
-
-    const poemaResult = await client.query(
-      `SELECT
-         p.id,
-         p.titulo,
-         p.autor_id,
-         p.estado,
-         p.transgresion,
-         p.eco,
-         p.katarsis,
-         p.temas_clave,
-         p.forma_metrica AS forma_metrica_id,
-         CASE
-           WHEN tr.id IS NOT NULL THEN jsonb_build_object(
-             'id', tr.id,
-             'nombre', tr.nombre,
-             'estructura', tr.esquema_rima
-           )
-           WHEN BTRIM(COALESCE(p.forma_metrica::text, '')) <> '' THEN jsonb_build_object(
-             'id', NULL,
-             'nombre', BTRIM(p.forma_metrica::text),
-             'estructura', NULL
-           )
-           ELSE NULL
-         END AS forma_metrica
-       FROM public.poemas p
-       LEFT JOIN public.tipos_rima tr
-         ON BTRIM(COALESCE(p.forma_metrica::text, '')) <> ''
-        AND (
-          tr.id::text = BTRIM(p.forma_metrica::text)
-          OR LOWER(public.unaccent(tr.nombre)) = LOWER(public.unaccent(BTRIM(p.forma_metrica::text)))
-        )
-       WHERE p.id = $1::bigint`,
-      [poemaIdNum]
-    );
-
-    if (poemaResult.rows.length === 0) {
-      return res.status(404).json({ error: 'Poema no encontrado' });
-    }
-
-    const estructuraResult = await client.query(
-      `SELECT
-         e.id AS estrofa_id,
-         e.numero AS estrofa_numero,
-         v.numero AS verso_numero,
-         COALESCE(v.contenido, '') AS verso_contenido
-       FROM public.estrofas e
-       LEFT JOIN public.versos v ON v.estrofa_id = e.id
-       WHERE e.poema_id = $1
-       ORDER BY e.numero ASC, v.numero ASC NULLS LAST, v.id ASC`,
-      [poemaIdNum]
-    );
-
-    const mapaEstrofas = new Map();
-    for (const row of estructuraResult.rows) {
-      if (!mapaEstrofas.has(row.estrofa_id)) {
-        mapaEstrofas.set(row.estrofa_id, {
-          numero: row.estrofa_numero,
-          versos: [],
-        });
-      }
-      if (row.verso_numero !== null && row.verso_numero !== undefined) {
-        mapaEstrofas.get(row.estrofa_id).versos.push({
-          numero: row.verso_numero,
-          contenido: row.verso_contenido,
-        });
-      }
-    }
-
-    res.json({
-      poema: poemaResult.rows[0],
-      estrofas: Array.from(mapaEstrofas.values()),
-    });
-  } catch (err) {
-    console.error('🔥 ERROR al obtener el poema:', err.message);
-    res.status(500).json({ error: 'Error interno', detalle: err.message });
-  } finally {
-    if (client) client.release();
-  }
-});
-
-// --- RUTA /:id/score (solo cálculo ONNX, sin escribir en BD) ---
 router.get('/:id/score', async (req, res, next) => {
   try {
-    const data = await poemaScoreService.scoreById(pool, req.params.id, { save: false });
-    return res.json(data);
+    res.set('Cache-Control', 'no-store');
+    const latest = req.query.mode === 'latest' || req.query.latest === '1';
+    const data = await poemaScoreService.scoreById(pool, req.params.id, {
+      save: false,
+      latest,
+    });
+
+    const [clipMin, clipMax] = Array.isArray(data?.clip_range)
+      ? data.clip_range
+      : [0, 100];
+    const toInt = (v) => Math.min(clipMax, Math.max(clipMin, Math.round(Number(v) || 0)));
+
+    const eco = toInt(data?.eco ?? data?.scores?.eco);
+    const transgresion = toInt(data?.transgresion ?? data?.scores?.transgresion);
+    const katarsis = toInt(data?.katarsis ?? data?.scores?.katarsis);
+
+    return res.json({
+      ...data,
+      eco,
+      transgresion,
+      katarsis,
+      scores: { eco, transgresion, katarsis },
+      raw_scores: data?.raw_scores ?? data?.scores ?? null,
+    });
   } catch (err) {
     if (err.statusCode) {
       return res.status(err.statusCode).json({ error: err.message });
@@ -391,7 +678,6 @@ router.get('/:id/score', async (req, res, next) => {
   }
 });
 
-// --- RUTA /:id/score-and-save (calcula y persiste en public.poemas) ---
 router.post('/:id/score-and-save', async (req, res, next) => {
   try {
     const poemId = Number.parseInt(req.params.id, 10);
@@ -406,6 +692,7 @@ router.post('/:id/score-and-save', async (req, res, next) => {
       save: !dryRun,
       debugDb: check,
     });
+    const textHash = computeTextHash(data?.texto);
 
     console.log('[score-and-save]', {
       id: poemId,
@@ -414,6 +701,7 @@ router.post('/:id/score-and-save', async (req, res, next) => {
       origin: req.headers.origin || null,
       referer: req.headers.referer || null,
       version_id: data?.version_id ?? null,
+      text_hash: textHash,
       titulo: data?.titulo ?? null,
       persisted: data?.persisted ?? null,
       returning_xmin: data?.db_debug?.returning_xmin ?? null,
@@ -443,6 +731,7 @@ router.post('/:id/score-and-save', async (req, res, next) => {
       res.set('Cache-Control', 'no-store');
       return res.json({
         ...data,
+        text_hash: textHash,
         _check: {
           ...(checkRes.rows[0] ?? null),
           origin: req.headers.origin || null,
@@ -451,7 +740,11 @@ router.post('/:id/score-and-save', async (req, res, next) => {
       });
     }
 
-    return res.json(data);
+    res.set('Cache-Control', 'no-store');
+    return res.json({
+      ...data,
+      text_hash: textHash,
+    });
   } catch (err) {
     if (err.statusCode) {
       return res.status(err.statusCode).json({ error: err.message });
@@ -469,7 +762,149 @@ router.post('/:id/score-and-save', async (req, res, next) => {
   }
 });
 
-// --- RUTA /:id/autor ---
+router.post('/:id/publicar', async (req, res) => {
+  const poemaId = Number.parseInt(req.params.id, 10);
+  if (!Number.isInteger(poemaId) || poemaId <= 0) {
+    return res.status(400).json({ error: 'ID de poema inválido' });
+  }
+
+  const {
+    userId = null,
+    email = null,
+    versionId = null,
+  } = req.body || {};
+
+  const numericUserId = Number(userId);
+  const hasValidUserId = Number.isInteger(numericUserId) && numericUserId > 0;
+  const normalizedEmail = typeof email === 'string' ? email.trim().toLowerCase() : '';
+
+  if (!hasValidUserId && !normalizedEmail) {
+    return res.status(400).json({ error: 'userId o email válido es obligatorio' });
+  }
+
+  let client;
+  try {
+    client = await pool.connect();
+    await client.query('BEGIN');
+
+    const poemaRes = await client.query(
+      `SELECT id, titulo, autor_id, estado, version_publicada_id
+       FROM public.poemas
+       WHERE id = $1`,
+      [poemaId]
+    );
+    if (poemaRes.rowCount === 0) {
+      await client.query('ROLLBACK');
+      return res.status(404).json({ error: 'Poema no encontrado' });
+    }
+
+    const poema = poemaRes.rows[0];
+
+    let autorId = null;
+    let usuarioRow = null;
+
+    if (hasValidUserId) {
+      const userRes = await client.query(
+        'SELECT id, nombre, email, rol FROM public.usuarios WHERE id = $1',
+        [numericUserId]
+      );
+      if (userRes.rowCount > 0) usuarioRow = userRes.rows[0];
+    }
+
+    if (!usuarioRow && normalizedEmail) {
+      const byEmailRes = await client.query(
+        'SELECT id, nombre, email, rol FROM public.usuarios WHERE LOWER(TRIM(email)) = $1',
+        [normalizedEmail]
+      );
+      if (byEmailRes.rowCount > 0) usuarioRow = byEmailRes.rows[0];
+    }
+
+    if (usuarioRow) {
+      const autorRes = await client.query(
+        'SELECT id FROM public.autores WHERE usuario_id = $1',
+        [usuarioRow.id]
+      );
+      if (autorRes.rowCount > 0) autorId = autorRes.rows[0].id;
+    } else if (hasValidUserId) {
+      const autorByIdRes = await client.query(
+        'SELECT id FROM public.autores WHERE id = $1',
+        [numericUserId]
+      );
+      if (autorByIdRes.rowCount > 0) autorId = autorByIdRes.rows[0].id;
+    }
+
+    const admin = await esAdmin(client, {
+      userId: usuarioRow?.id ?? (hasValidUserId ? numericUserId : null),
+      email: usuarioRow?.email ?? normalizedEmail,
+    });
+
+    if (!admin && (!autorId || poema.autor_id !== autorId)) {
+      await client.query('ROLLBACK');
+      return res.status(403).json({ error: 'No tienes permiso para publicar este poema' });
+    }
+
+    let targetVersionId = null;
+    const requestedVersionId =
+      versionId !== null && versionId !== undefined && versionId !== ''
+        ? Number.parseInt(versionId, 10)
+        : null;
+
+    if (Number.isInteger(requestedVersionId) && requestedVersionId > 0) {
+      const verRes = await client.query(
+        `SELECT id, contenido
+         FROM public.versiones_poema
+         WHERE id = $1 AND poema_id = $2`,
+        [requestedVersionId, poemaId]
+      );
+      if (verRes.rowCount === 0) {
+        await client.query('ROLLBACK');
+        return res.status(404).json({ error: 'Versión no encontrada para este poema' });
+      }
+      targetVersionId = verRes.rows[0].id;
+    } else {
+      const latestRes = await client.query(
+        `SELECT id
+         FROM public.versiones_poema
+         WHERE poema_id = $1
+         ORDER BY id DESC
+         LIMIT 1`,
+        [poemaId]
+      );
+      if (latestRes.rowCount > 0) {
+        targetVersionId = latestRes.rows[0].id;
+      }
+    }
+
+    const updateRes = await client.query(
+      `UPDATE public.poemas
+       SET estado = 'publicado',
+           version_publicada_id = COALESCE($1, version_publicada_id)
+       WHERE id = $2
+       RETURNING id, titulo, estado, version_publicada_id`,
+      [targetVersionId, poemaId]
+    );
+
+    await client.query('COMMIT');
+
+    res.set('Cache-Control', 'no-store');
+    return res.status(200).json({
+      ok: true,
+      poema: updateRes.rows[0],
+    });
+  } catch (err) {
+    try {
+      await client.query('ROLLBACK');
+    } catch (_) {}
+    console.error('🔥 Error en /publicar:', err.message);
+    return res.status(500).json({
+      error: 'Error al publicar el poema',
+      detalle: err.message,
+    });
+  } finally {
+    if (client) client.release();
+  }
+});
+
 router.get('/:id/autor', async (req, res) => {
   const poemaId = Number(req.params.id);
   if (!Number.isInteger(poemaId) || poemaId <= 0) {
@@ -492,11 +927,9 @@ router.get('/:id/autor', async (req, res) => {
        WHERE p.id = $1`,
       [poemaId]
     );
-
     if (result.rows.length === 0) {
       return res.status(404).json({ error: 'Autor no encontrado' });
     }
-
     res.json(result.rows[0]);
   } catch (err) {
     console.error('Error al obtener autor:', err.message);
@@ -506,7 +939,6 @@ router.get('/:id/autor', async (req, res) => {
   }
 });
 
-// --- RUTA /:id/relacionados ---
 router.get('/:id/relacionados', async (req, res) => {
   const poemaId = Number.parseInt(req.params.id, 10);
   if (Number.isNaN(poemaId)) {
@@ -586,7 +1018,6 @@ router.get('/:id/relacionados', async (req, res) => {
   }
 });
 
-// --- RUTA /:id/entrenamiento ---
 router.get('/:id/entrenamiento', async (req, res) => {
   const poemaId = req.params.id;
   let client;
@@ -676,47 +1107,6 @@ router.get('/:id/entrenamiento', async (req, res) => {
   }
 });
 
-// --- RUTA /cuenta/total ---
-router.get('/cuenta/total', async (req, res) => {
-  let client;
-  try {
-    client = await pool.connect();
-    const result = await client.query('SELECT COUNT(*) FROM poemas');
-    res.json({ total: parseInt(result.rows[0].count, 10) });
-  } catch (err) {
-    console.error('Error al contar poemas:', err.message);
-    res.status(500).json({ error: 'Error' });
-  } finally {
-    if (client) client.release();
-  }
-});
-
-// --- RUTA /top/analisis ---
-router.get('/top/analisis', async (req, res) => {
-  let client;
-  try {
-    client = await pool.connect();
-    const query = `
-      SELECT p.id AS poema_id, p.titulo, a.nombre AS autor, a.imagen_url,
-             p.transgresion, p.eco, p.katarsis, v.contenido AS primer_verso
-      FROM public.poemas p
-      JOIN public.autores a ON p.autor_id = a.id
-      JOIN public.estrofas e ON p.id = e.poema_id AND e.numero = 1
-      JOIN public.versos v ON e.id = v.estrofa_id AND v.numero = 1
-      ORDER BY RANDOM()
-      LIMIT 20
-    `;
-    const result = await client.query(query);
-    res.json(result.rows);
-  } catch (err) {
-    console.error('Error en top análisis:', err.message);
-    res.status(500).json({ error: 'Error' });
-  } finally {
-    if (client) client.release();
-  }
-});
-
-// --- RUTA /:id/etimologia ---
 router.get('/:id/etimologia', async (req, res) => {
   const poemaId = req.params.id;
   let client;
@@ -751,7 +1141,6 @@ router.get('/:id/etimologia', async (req, res) => {
   }
 });
 
-// --- RUTA /:id/evaluar ---
 router.get('/:id/evaluar', async (req, res) => {
   const poemaId = req.params.id;
   let client;
@@ -782,11 +1171,19 @@ router.get('/:id/evaluar', async (req, res) => {
       estrofasFormateadas.push({ versos: versosDeEstrofa });
     }
 
-    const responsePython = await fetch('http://127.0.0.1:8000/predecir-estrofas', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ estrofas: estrofasFormateadas }),
-    });
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 10000);
+    let responsePython;
+    try {
+      responsePython = await fetch('http://127.0.0.1:8000/predecir-estrofas', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ estrofas: estrofasFormateadas }),
+        signal: controller.signal,
+      });
+    } finally {
+      clearTimeout(timer);
+    }
 
     if (!responsePython.ok) {
       throw new Error(`Error en la API de Python: ${responsePython.statusText}`);
@@ -818,7 +1215,6 @@ router.get('/:id/evaluar', async (req, res) => {
   }
 });
 
-// --- RUTA /:id/metricas ---
 router.post('/:id/metricas', async (req, res) => {
   const poemaId = req.params.id;
   const { userId, eco, transgresion, katarsis } = req.body;
@@ -856,434 +1252,93 @@ router.post('/:id/metricas', async (req, res) => {
   }
 });
 
-// --- RUTA /guardar-version ---
-router.post('/guardar-version', async (req, res) => {
-  const {
-    userId = null,
-    email = null,
-    poemId = null,
-    poemaId: bodyPoemaId = null,
-    titulo = 'Poema sin título',
-    contenido = '',
-    plainText,
-    editorStateJSON = null,
-    modoDirecto = false,
-    sinVersiones = false,
-  } = req.body;
+// --- RUTA GENÉRICA /:id (al final) ---
 
-  const numericUserId = Number(userId);
-  const hasValidUserId = Number.isInteger(numericUserId) && numericUserId > 0;
-  const normalizedEmail = typeof email === 'string' ? email.trim().toLowerCase() : '';
-
-  if (!hasValidUserId && !normalizedEmail) {
-    return res.status(400).json({ error: 'userId o email válido es obligatorio' });
-  }
-
-  const textoFinal = typeof contenido === 'string' ? contenido : plainText || '';
-  const tituloFinal = String(titulo || 'Poema sin título').trim() || 'Poema sin título';
-  const rawId = poemId ?? bodyPoemaId;
-
-  let client;
-  try {
-    client = await pool.connect();
-  } catch (connErr) {
-    return res.status(500).json({
-      error: 'Error de conexión con la base de datos',
-      detalle: connErr.message,
-    });
-  }
-
-  try {
-    await client.query('BEGIN');
-
-    let autorId = null;
-    let usuarioRow = null;
-
-    if (hasValidUserId) {
-      const userRes = await client.query(
-        'SELECT id, nombre, email, rol FROM public.usuarios WHERE id = $1',
-        [numericUserId]
-      );
-      if (userRes.rowCount > 0) {
-        usuarioRow = userRes.rows[0];
-      }
-    }
-
-    if (!usuarioRow && normalizedEmail) {
-      const byEmailRes = await client.query(
-        'SELECT id, nombre, email, rol FROM public.usuarios WHERE LOWER(TRIM(email)) = $1',
-        [normalizedEmail]
-      );
-      if (byEmailRes.rowCount > 0) {
-        usuarioRow = byEmailRes.rows[0];
-      }
-    }
-
-    if (usuarioRow) {
-      const autorRes = await client.query(
-        'SELECT id FROM public.autores WHERE usuario_id = $1',
-        [usuarioRow.id]
-      );
-
-      if (autorRes.rowCount > 0) {
-        autorId = autorRes.rows[0].id;
-      } else {
-        const nuevoAutor = await client.query(
-          'INSERT INTO public.autores (nombre, usuario_id) VALUES ($1, $2) RETURNING id',
-          [usuarioRow.nombre || `Usuario ${usuarioRow.id}`, usuarioRow.id]
-        );
-        autorId = nuevoAutor.rows[0].id;
-      }
-    } else if (hasValidUserId) {
-      const autorByIdRes = await client.query(
-        'SELECT id FROM public.autores WHERE id = $1',
-        [numericUserId]
-      );
-      if (autorByIdRes.rowCount === 0) {
-        await client.query('ROLLBACK');
-        return res.status(404).json({ error: 'Usuario o autor no encontrado' });
-      }
-      autorId = autorByIdRes.rows[0].id;
-    } else {
-      await client.query('ROLLBACK');
-      return res.status(404).json({ error: 'Usuario o autor no encontrado' });
-    }
-
-    const admin = await esAdmin(client, {
-      userId: usuarioRow?.id ?? (hasValidUserId ? numericUserId : null),
-      email: usuarioRow?.email ?? normalizedEmail,
-    });
-
-    const parsedId =
-      rawId !== null && rawId !== undefined && rawId !== '' ? Number(rawId) : null;
-    let targetPoemId = Number.isInteger(parsedId) && parsedId > 0 ? parsedId : null;
-    let estadoActual = 'borrador';
-    let esPoemaAjeno = false;
-
-    const analisisPayload = editorStateJSON
-      ? JSON.stringify({ lexical_state: editorStateJSON })
-      : null;
-
-    if (!targetPoemId) {
-      const insertPoema = await client.query(
-        `INSERT INTO public.poemas (titulo, autor_id, estado, analisis_orfeo)
-         VALUES ($1, $2, 'borrador', $3::jsonb)
-         RETURNING id, titulo, autor_id, estado, fecha_creacion`,
-        [tituloFinal, autorId, analisisPayload]
-      );
-      targetPoemId = insertPoema.rows[0].id;
-      estadoActual = insertPoema.rows[0].estado || 'borrador';
-    } else {
-      const checkPoema = await client.query(
-        'SELECT id, autor_id, estado, analisis_orfeo FROM public.poemas WHERE id = $1',
-        [targetPoemId]
-      );
-
-      if (checkPoema.rowCount === 0) {
-        await client.query('ROLLBACK');
-        return res.status(404).json({ error: 'Poema no encontrado' });
-      }
-
-      esPoemaAjeno = checkPoema.rows[0].autor_id !== autorId;
-      if (esPoemaAjeno && !admin) {
-        await client.query('ROLLBACK');
-        return res.status(403).json({ error: 'El poema no pertenece a este usuario' });
-      }
-
-      estadoActual = checkPoema.rows[0].estado || 'borrador';
-
-      const analisisActual =
-        checkPoema.rows[0].analisis_orfeo && typeof checkPoema.rows[0].analisis_orfeo === 'object'
-          ? checkPoema.rows[0].analisis_orfeo
-          : {};
-
-      const siguienteAnalisis = editorStateJSON
-        ? JSON.stringify({ ...analisisActual, lexical_state: editorStateJSON })
-        : JSON.stringify(analisisActual);
-
-      await client.query(
-        `UPDATE public.poemas
-         SET titulo = $1,
-             analisis_orfeo = $2::jsonb
-         WHERE id = $3`,
-        [tituloFinal, siguienteAnalisis, targetPoemId]
-      );
-    }
-
-    const omitirVersiones = admin && (Boolean(modoDirecto) || Boolean(sinVersiones) || esPoemaAjeno);
-
-    let savedVersion = null;
-    if (omitirVersiones) {
-      await reemplazarEstructuraPoema(client, targetPoemId, textoFinal);
-    } else {
-      const versionInsert = await client.query(
-        `INSERT INTO public.versiones_poema (poema_id, titulo, contenido)
-         VALUES ($1, $2, $3)
-         RETURNING id, poema_id, titulo, contenido, fecha_version`,
-        [targetPoemId, tituloFinal, textoFinal]
-      );
-      savedVersion = versionInsert.rows[0];
-    }
-
-    const versionesRes = omitirVersiones
-      ? { rows: [] }
-      : await client.query(
-          `SELECT id, poema_id, titulo, contenido, fecha_version
-           FROM public.versiones_poema
-           WHERE poema_id = $1
-           ORDER BY id DESC`,
-          [targetPoemId]
-        );
-
-    await client.query('COMMIT');
-
-    return res.status(200).json({
-      poemId: targetPoemId,
-      autorId,
-      userId: usuarioRow?.id ?? (hasValidUserId ? numericUserId : null),
-      titulo: tituloFinal,
-      estado: estadoActual,
-      sinVersiones: omitirVersiones,
-      savedVersion,
-      versions: versionesRes.rows,
-      commits: versionesRes.rows,
-    });
-  } catch (error) {
-    await client.query('ROLLBACK').catch(() => {});
-    console.error('🔥 Error en POST /poema/guardar-version:', error);
-    return res.status(500).json({
-      error: 'Error al guardar la versión del poema',
-      detalle: error.message,
-    });
-  } finally {
-    if (client) client.release();
-  }
-});
-
-// --- RUTA /:poemId/versiones ---
-router.get('/:poemId/versiones', async (req, res) => {
-  const poemId = Number(req.params.poemId);
-  const numericUserId = Number(req.query.userId);
-  const email = req.query.email;
-
-  if (!poemId || (!numericUserId && !email)) {
-    return res.status(400).json({ error: 'poemId y userId o email son obligatorios' });
+router.get('/:id', async (req, res) => {
+  const poemaIdNum = Number(req.params.id);
+  if (!Number.isInteger(poemaIdNum) || poemaIdNum <= 0) {
+    return res.status(400).json({ error: 'ID de poema inválido' });
   }
 
   let client;
   try {
     client = await pool.connect();
-  } catch (connErr) {
-    console.error('❌ Error crítico al conectar con PostgreSQL:', connErr.message);
-    return res.status(500).json({ error: 'Error de conexión con la base de datos', detalle: connErr.message });
-  }
 
-  try {
-    const poemRes = await client.query(
-      `SELECT p.id, p.titulo, p.autor_id, a.usuario_id
+    const poemaResult = await client.query(
+      `SELECT
+         p.id,
+         p.titulo,
+         p.autor_id,
+         p.estado,
+         p.transgresion,
+         p.eco,
+         p.katarsis,
+         p.temas_clave,
+         p.forma_metrica AS forma_metrica_id,
+         CASE
+           WHEN tr.id IS NOT NULL THEN jsonb_build_object(
+             'id', tr.id,
+             'nombre', tr.nombre,
+             'estructura', tr.esquema_rima
+           )
+           WHEN BTRIM(COALESCE(p.forma_metrica::text, '')) <> '' THEN jsonb_build_object(
+             'id', NULL,
+             'nombre', BTRIM(p.forma_metrica::text),
+             'estructura', NULL
+           )
+           ELSE NULL
+         END AS forma_metrica
        FROM public.poemas p
-       LEFT JOIN public.autores a ON p.autor_id = a.id
-       WHERE p.id = $1`,
-      [poemId]
-    );
-
-    if (poemRes.rowCount === 0) {
-      return res.status(404).json({ error: 'Poema no encontrado' });
-    }
-
-    const admin = await esAdmin(client, { userId: numericUserId, email });
-    if (!admin && poemRes.rows[0].usuario_id && poemRes.rows[0].usuario_id !== numericUserId) {
-      return res.status(403).json({ error: 'Sin permiso sobre este poema' });
-    }
-
-    const versionesRes = await client.query(
-      `SELECT id, poema_id, titulo, contenido, fecha_version
-       FROM public.versiones_poema
-       WHERE poema_id = $1
-       ORDER BY id DESC`,
-      [poemId]
-    );
-
-    return res.status(200).json({
-      poem: poemRes.rows[0],
-      versions: versionesRes.rows,
-    });
-  } catch (error) {
-    console.error('🔥 Error en GET /:poemId/versiones:', error.message);
-    return res.status(500).json({ error: 'Error al obtener versiones', detalle: error.message });
-  } finally {
-    if (client) client.release();
-  }
-});
-
-// --- RUTA /:poemId/publicar-directo ---
-router.post('/:poemId/publicar-directo', async (req, res) => {
-  const poemId = Number(req.params.poemId);
-  const numericUserId = Number(req.body?.userId);
-  const email = req.body?.email;
-  const titulo = typeof req.body?.titulo === 'string' ? req.body.titulo.trim() : null;
-  const textoPlano = String(req.body?.contenido ?? req.body?.plainText ?? '').replace(/\r\n/g, '\n');
-  const editorStateJSON = req.body?.editorStateJSON ?? null;
-
-  if (!Number.isInteger(poemId) || poemId <= 0) {
-    return res.status(400).json({ error: 'poemId inválido' });
-  }
-  if (!numericUserId && !email) {
-    return res.status(400).json({ error: 'userId o email son obligatorios' });
-  }
-
-  let client;
-  try {
-    client = await pool.connect();
-    await client.query('BEGIN');
-
-    const poemRes = await client.query(
-      `SELECT p.id, p.titulo, p.autor_id, p.analisis_orfeo, a.usuario_id
-       FROM public.poemas p
-       LEFT JOIN public.autores a ON p.autor_id = a.id
-       WHERE p.id = $1`,
-      [poemId]
-    );
-
-    if (poemRes.rowCount === 0) {
-      await client.query('ROLLBACK');
-      return res.status(404).json({ error: 'Poema no encontrado' });
-    }
-
-    const poemRow = poemRes.rows[0];
-    const admin = await esAdmin(client, { userId: numericUserId, email });
-    const esPropietario = poemRow.usuario_id && Number(poemRow.usuario_id) === numericUserId;
-
-    if (!admin && !esPropietario) {
-      await client.query('ROLLBACK');
-      return res.status(403).json({ error: 'Sin permiso sobre este poema' });
-    }
-
-    await reemplazarEstructuraPoema(client, poemId, textoPlano);
-
-    const analisisActual =
-      poemRow.analisis_orfeo && typeof poemRow.analisis_orfeo === 'object'
-        ? poemRow.analisis_orfeo
-        : {};
-    const siguienteAnalisis = editorStateJSON
-      ? JSON.stringify({ ...analisisActual, lexical_state: editorStateJSON })
-      : JSON.stringify(analisisActual);
-
-    const tituloFinal = titulo || poemRow.titulo;
-
-    await client.query(
-      `UPDATE public.poemas
-       SET titulo = $1,
-           estado = 'publicado',
-           analisis_orfeo = $2::jsonb
-       WHERE id = $3`,
-      [tituloFinal, siguienteAnalisis, poemId]
-    );
-
-    await client.query('COMMIT');
-
-    return res.status(200).json({
-      message: 'Poema actualizado y publicado directamente',
-      poemId,
-      titulo: tituloFinal,
-      estado: 'publicado',
-      sinVersiones: true,
-    });
-  } catch (error) {
-    await client.query('ROLLBACK').catch(() => {});
-    console.error('🔥 Error en POST /:poemId/publicar-directo:', error);
-    return res.status(500).json({
-      error: 'Error al publicar el poema directamente',
-      detalle: error.message,
-    });
-  } finally {
-    if (client) client.release();
-  }
-});
-
-// --- RUTA /:poemId/publicar ---
-router.post('/:poemId/publicar', async (req, res) => {
-  const poemId = Number(req.params.poemId);
-  const numericUserId = Number(req.body.userId);
-  const email = req.body.email;
-  const requestedVersionId = req.body.versionId ? Number(req.body.versionId) : null;
-
-  if (!poemId || (!numericUserId && !email)) {
-    return res.status(400).json({ error: 'poemId y userId o email son obligatorios' });
-  }
-
-  let client;
-  try {
-    client = await pool.connect();
-    await client.query('BEGIN');
-
-    const poemRes = await client.query(
-      `SELECT p.id, p.titulo, p.autor_id, a.usuario_id
-       FROM public.poemas p
-       LEFT JOIN public.autores a ON p.autor_id = a.id
-       WHERE p.id = $1`,
-      [poemId]
-    );
-
-    if (poemRes.rowCount === 0) {
-      await client.query('ROLLBACK');
-      return res.status(404).json({ error: 'Poema no encontrado' });
-    }
-
-    const admin = await esAdmin(client, { userId: numericUserId, email });
-    if (!admin && poemRes.rows[0].usuario_id && poemRes.rows[0].usuario_id !== numericUserId) {
-      await client.query('ROLLBACK');
-      return res.status(403).json({ error: 'Sin permiso sobre este poema' });
-    }
-
-    const versionRes = requestedVersionId
-      ? await client.query(
-          `SELECT id, poema_id, titulo, contenido, fecha_version
-           FROM public.versiones_poema
-           WHERE id = $1 AND poema_id = $2`,
-          [requestedVersionId, poemId]
+       LEFT JOIN public.tipos_rima tr
+         ON BTRIM(COALESCE(p.forma_metrica::text, '')) <> ''
+        AND (
+          tr.id::text = BTRIM(p.forma_metrica::text)
+          OR LOWER(public.unaccent(tr.nombre)) = LOWER(public.unaccent(BTRIM(p.forma_metrica::text)))
         )
-      : await client.query(
-          `SELECT id, poema_id, titulo, contenido, fecha_version
-           FROM public.versiones_poema
-           WHERE poema_id = $1
-           ORDER BY id DESC
-           LIMIT 1`,
-          [poemId]
-        );
-
-    if (versionRes.rowCount === 0) {
-      await client.query('ROLLBACK');
-      return res.status(404).json({ error: 'Versión no encontrada para este poema' });
-    }
-
-    const version = versionRes.rows[0];
-    await reemplazarEstructuraPoema(client, poemId, version.contenido || '');
-
-    await client.query(
-      `UPDATE public.poemas
-       SET estado = 'publicado',
-           version_publicada_id = $1,
-           titulo = COALESCE($2, titulo)
-       WHERE id = $3`,
-      [version.id, version.titulo || null, poemId]
+       WHERE p.id = $1::bigint`,
+      [poemaIdNum]
     );
 
-    await client.query('COMMIT');
+    if (poemaResult.rows.length === 0) {
+      return res.status(404).json({ error: 'Poema no encontrado' });
+    }
 
-    return res.status(200).json({
-      message: 'Poema publicado con éxito',
-      poemId,
-      versionId: version.id,
-      estado: 'publicado',
+    const estructuraResult = await client.query(
+      `SELECT
+         e.id AS estrofa_id,
+         e.numero AS estrofa_numero,
+         v.numero AS verso_numero,
+         COALESCE(v.contenido, '') AS verso_contenido
+       FROM public.estrofas e
+       LEFT JOIN public.versos v ON v.estrofa_id = e.id
+       WHERE e.poema_id = $1
+       ORDER BY e.numero ASC, v.numero ASC NULLS LAST, v.id ASC`,
+      [poemaIdNum]
+    );
+
+    const mapaEstrofas = new Map();
+    for (const row of estructuraResult.rows) {
+      if (!mapaEstrofas.has(row.estrofa_id)) {
+        mapaEstrofas.set(row.estrofa_id, {
+          numero: row.estrofa_numero,
+          versos: [],
+        });
+      }
+      if (row.verso_numero !== null && row.verso_numero !== undefined) {
+        mapaEstrofas.get(row.estrofa_id).versos.push({
+          numero: row.verso_numero,
+          contenido: row.verso_contenido,
+        });
+      }
+    }
+
+    res.json({
+      poema: poemaResult.rows[0],
+      estrofas: Array.from(mapaEstrofas.values()),
     });
-  } catch (error) {
-    await client.query('ROLLBACK').catch(() => {});
-    console.error('🔥 Error en POST /:poemId/publicar:', error);
-    return res.status(500).json({
-      error: 'Error al publicar el poema',
-      detalle: error.message,
-    });
+  } catch (err) {
+    console.error('🔥 ERROR al obtener el poema:', err.message);
+    res.status(500).json({ error: 'Error interno', detalle: err.message });
   } finally {
     if (client) client.release();
   }
