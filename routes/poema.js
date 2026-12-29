@@ -762,6 +762,223 @@ router.post('/:id/score-and-save', async (req, res, next) => {
   }
 });
 
+router.post('/:id/puntuacion-manual', async (req, res) => {
+  const poemaId = Number.parseInt(req.params.id, 10);
+  if (!Number.isInteger(poemaId) || poemaId <= 0) {
+    return res.status(400).json({ error: 'ID de poema inválido' });
+  }
+
+  const {
+    userId = null,
+    email = null,
+    versionId = null,
+    eco,
+    transgresion,
+    katarsis,
+    comentario = null,
+    textHash = null,
+  } = req.body || {};
+
+  const ecoVal = Number(eco);
+  const transVal = Number(transgresion);
+  const katVal = Number(katarsis);
+  if (![ecoVal, transVal, katVal].every((n) => Number.isInteger(n) && n >= 0 && n <= 100)) {
+    return res.status(400).json({
+      error: 'eco, transgresion y katarsis deben ser enteros entre 0 y 100',
+    });
+  }
+
+  const numericUserId = Number(userId);
+  const hasValidUserId = Number.isInteger(numericUserId) && numericUserId > 0;
+  const normalizedEmail = typeof email === 'string' ? email.trim().toLowerCase() : '';
+  if (!hasValidUserId && !normalizedEmail) {
+    return res.status(400).json({ error: 'userId o email válido es obligatorio' });
+  }
+
+  let client;
+  try {
+    client = await pool.connect();
+    await client.query('BEGIN');
+
+    let usuario = null;
+    if (hasValidUserId) {
+      const u = await client.query(
+        'SELECT id, rol, email FROM public.usuarios WHERE id = $1',
+        [numericUserId]
+      );
+      if (u.rowCount > 0) usuario = u.rows[0];
+    }
+    if (!usuario && normalizedEmail) {
+      const u = await client.query(
+        'SELECT id, rol, email FROM public.usuarios WHERE LOWER(TRIM(email)) = $1',
+        [normalizedEmail]
+      );
+      if (u.rowCount > 0) usuario = u.rows[0];
+    }
+    if (!usuario) {
+      await client.query('ROLLBACK');
+      return res.status(404).json({ error: 'Usuario no encontrado' });
+    }
+
+    const poemaRes = await client.query(
+      `SELECT id, autor_id, version_publicada_id, eco, transgresion, katarsis, id_agente
+       FROM public.poemas
+       WHERE id = $1
+       FOR UPDATE`,
+      [poemaId]
+    );
+    if (poemaRes.rowCount === 0) {
+      await client.query('ROLLBACK');
+      return res.status(404).json({ error: 'Poema no encontrado' });
+    }
+    const poema = poemaRes.rows[0];
+
+    const admin = await esAdmin(client, { userId: usuario.id, email: usuario.email });
+    let esAutor = false;
+    if (!admin) {
+      const autorRes = await client.query(
+        'SELECT id FROM public.autores WHERE usuario_id = $1',
+        [usuario.id]
+      );
+      esAutor = autorRes.rows.some((r) => r.id === poema.autor_id);
+    }
+
+    if (!admin && !esAutor) {
+      await client.query('ROLLBACK');
+      return res.status(403).json({ error: 'No tienes permiso para puntuar este poema' });
+    }
+
+    const rolOrigen = admin ? 'admin' : 'autor';
+    const requestedVersionId =
+      versionId !== null && versionId !== undefined && versionId !== ''
+        ? Number.parseInt(versionId, 10)
+        : null;
+    const targetVersionId =
+      Number.isInteger(requestedVersionId) && requestedVersionId > 0
+        ? requestedVersionId
+        : poema.version_publicada_id;
+
+    let resolvedHash = typeof textHash === 'string' && textHash.trim() ? textHash.trim() : null;
+    if (!resolvedHash && targetVersionId) {
+      const verRes = await client.query(
+        'SELECT contenido FROM public.versiones_poema WHERE id = $1 AND poema_id = $2',
+        [targetVersionId, poemaId]
+      );
+      if (verRes.rowCount > 0) {
+        resolvedHash = computeTextHash(verRes.rows[0].contenido);
+      }
+    }
+
+
+    const fbRes = await client.query(
+      `INSERT INTO public.poema_puntuaciones_feedback (
+         poema_id, version_poema_id, usuario_id, rol_origen,
+         eco, transgresion, katarsis,
+         eco_anterior, transgresion_anterior, katarsis_anterior, agente_anterior,
+         text_hash, comentario, estado_revision
+       )
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, 'aplicado')
+       RETURNING id, rol_origen, estado_revision, creado_en`,
+      [
+        poemaId,
+        targetVersionId || null,
+        usuario.id,
+        rolOrigen,
+        ecoVal,
+        transVal,
+        katVal,
+        poema.eco,
+        poema.transgresion,
+        poema.katarsis,
+        poema.id_agente,
+        resolvedHash,
+        comentario ? String(comentario).trim() : null,
+      ]
+    );
+
+    const updRes = await client.query(
+      `UPDATE public.poemas
+       SET eco = $1,
+           transgresion = $2,
+           katarsis = $3,
+           puntuacion_origen = $4,
+           puntuacion_actualizada_en = now()
+       WHERE id = $5
+       RETURNING id, eco, transgresion, katarsis, id_agente, puntuacion_origen, puntuacion_actualizada_en`,
+      [ecoVal, transVal, katVal, rolOrigen, poemaId]
+    );
+
+    await client.query('COMMIT');
+    res.set('Cache-Control', 'no-store');
+    return res.status(200).json({
+      ok: true,
+      feedback: fbRes.rows[0],
+      poema: updRes.rows[0],
+    });
+  } catch (err) {
+    try {
+      await client.query('ROLLBACK');
+    } catch (_) {}
+    console.error('🔥 Error en /puntuacion-manual:', {
+      message: err.message,
+      code: err.code,
+      detail: err.detail,
+    });
+    return res.status(500).json({
+      error: 'Error al guardar la puntuación manual',
+      detalle: err.message,
+    });
+  } finally {
+    if (client) client.release();
+  }
+});
+
+
+router.get('/:id/puntuaciones-historial', async (req, res) => {
+  const poemaId = Number.parseInt(req.params.id, 10);
+  if (!Number.isInteger(poemaId) || poemaId <= 0) {
+    return res.status(400).json({ error: 'ID de poema inválido' });
+  }
+
+  let client;
+  try {
+    client = await pool.connect();
+    const poemaRes = await client.query(
+      `SELECT id, eco, transgresion, katarsis, id_agente, puntuacion_origen, puntuacion_actualizada_en
+       FROM public.poemas
+       WHERE id = $1`,
+      [poemaId]
+    );
+    if (poemaRes.rowCount === 0) {
+      return res.status(404).json({ error: 'Poema no encontrado' });
+    }
+
+    const histRes = await client.query(
+      `SELECT f.id, f.version_poema_id, f.usuario_id, u.nombre AS usuario_nombre,
+              f.rol_origen, f.eco, f.transgresion, f.katarsis,
+              f.eco_anterior, f.transgresion_anterior, f.katarsis_anterior,
+              f.agente_anterior, f.text_hash, f.comentario, f.estado_revision, f.creado_en
+       FROM public.poema_puntuaciones_feedback f
+       LEFT JOIN public.usuarios u ON u.id = f.usuario_id
+       WHERE f.poema_id = $1
+       ORDER BY f.creado_en DESC, f.id DESC
+       LIMIT 50`,
+      [poemaId]
+    );
+
+    res.set('Cache-Control', 'no-store');
+    return res.json({
+      poema: poemaRes.rows[0],
+      historial: histRes.rows,
+    });
+  } catch (err) {
+    console.error('🔥 Error al obtener historial de puntuaciones:', err.message);
+    return res.status(500).json({ error: 'Error interno', detalle: err.message });
+  } finally {
+    if (client) client.release();
+  }
+});
+
 router.post('/:id/publicar', async (req, res) => {
   const poemaId = Number.parseInt(req.params.id, 10);
   if (!Number.isInteger(poemaId) || poemaId <= 0) {
