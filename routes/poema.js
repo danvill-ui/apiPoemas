@@ -114,8 +114,10 @@ router.get('/search', async (req, res) => {
   const temasParam = req.query.temas || '';
   const temasFiltro = temasParam ? temasParam.split(',').filter(Boolean) : [];
 
-  const limit = parseInt(req.query.limit, 10) || 20;
-  const offset = parseInt(req.query.offset, 10) || 0;
+  const parsedLimit = parseInt(req.query.limit, 10);
+  const parsedOffset = parseInt(req.query.offset, 10);
+  const limit = Number.isFinite(parsedLimit) && parsedLimit > 0 ? Math.min(parsedLimit, 100) : 20;
+  const offset = Number.isFinite(parsedOffset) && parsedOffset >= 0 ? parsedOffset : 0;
 
   let client;
   try {
@@ -164,10 +166,13 @@ router.get('/search', async (req, res) => {
     const countQuery = `
       SELECT COUNT(p.id) AS total
       FROM public.poemas p
+      LEFT JOIN public.autores a ON p.autor_id = a.id
       ${whereClause};
     `;
     const countResult = await client.query(countQuery, params);
     const totalItems = parseInt(countResult.rows[0].total, 10);
+
+    const bonusUsuario = 15; // Ajusta entre 10 y 25 según cuánto quieras empujar a usuarios
 
     const dataQuery = `
       SELECT
@@ -180,7 +185,8 @@ router.get('/search', async (req, res) => {
         p.temas_clave,
         p.eco,
         p.transgresion,
-        p.katarsis
+        p.katarsis,
+        (a.usuario_id IS NOT NULL) AS es_poema_usuario
       FROM public.poemas p
       LEFT JOIN public.autores a ON p.autor_id = a.id
       ${whereClause}
@@ -197,13 +203,15 @@ router.get('/search', async (req, res) => {
           ELSE 0
         END ASC,
         (
-          (COALESCE(p.eco, 0) + COALESCE(p.transgresion, 0) + COALESCE(p.katarsis, 0))
-          / NULLIF(
-              (CASE WHEN p.eco IS NOT NULL THEN 1 ELSE 0 END) +
-              (CASE WHEN p.transgresion IS NOT NULL THEN 1 ELSE 0 END) +
-              (CASE WHEN p.katarsis IS NOT NULL THEN 1 ELSE 0 END),
-              0
-            )
+          (
+            (COALESCE(p.eco, 0) + COALESCE(p.transgresion, 0) + COALESCE(p.katarsis, 0))
+            / NULLIF(
+                (CASE WHEN p.eco IS NOT NULL THEN 1 ELSE 0 END) +
+                (CASE WHEN p.transgresion IS NOT NULL THEN 1 ELSE 0 END) +
+                (CASE WHEN p.katarsis IS NOT NULL THEN 1 ELSE 0 END),
+                0
+              )
+          ) + CASE WHEN a.usuario_id IS NOT NULL THEN ${bonusUsuario} ELSE 0 END
         ) DESC NULLS LAST,
         a.fecha_fallecimiento ASC NULLS LAST,
         p.id ASC
