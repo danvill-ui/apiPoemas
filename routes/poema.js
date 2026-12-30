@@ -7,6 +7,25 @@ const { PoemaScoreService } = require('../services/poemaScoreService');
 
 const poemaScoreService = new PoemaScoreService();
 
+function buildLikesLateralJoin(userParamPlaceholder = null) {
+  const likedExpr = userParamPlaceholder
+    ? `CASE
+         WHEN ${userParamPlaceholder}::int IS NULL THEN false
+         ELSE BOOL_OR(pl.usuario_id = ${userParamPlaceholder}::int)
+       END`
+    : 'false';
+
+  return `
+    LEFT JOIN LATERAL (
+      SELECT
+        COUNT(*)::int AS total_likes,
+        ${likedExpr} AS liked_by_user
+      FROM public.poema_likes pl
+      WHERE pl.poema_id = p.id
+    ) lk ON true
+  `;
+}
+
 function computeTextHash(texto) {
   const norm = String(texto ?? '')
     .normalize('NFC')
@@ -212,6 +231,9 @@ router.get('/search', async (req, res) => {
   const temasParam = req.query.temas || '';
   const temasFiltro = temasParam ? temasParam.split(',').filter(Boolean) : [];
 
+  const parsedUserId = req.query.userId ? Number.parseInt(req.query.userId, 10) : null;
+  const userId = Number.isInteger(parsedUserId) && parsedUserId > 0 ? parsedUserId : null;
+
   const limit = parseInt(req.query.limit, 10) || 20;
   const offset = parseInt(req.query.offset, 10) || 0;
 
@@ -220,7 +242,10 @@ router.get('/search', async (req, res) => {
     client = await pool.connect();
   } catch (connErr) {
     console.error('❌ Error crítico al conectar con PostgreSQL:', connErr.message);
-    return res.status(500).json({ error: 'Error de conexión con la base de datos', detalle: connErr.message });
+    return res.status(500).json({
+      error: 'Error de conexión con la base de datos',
+      detalle: connErr.message,
+    });
   }
 
   try {
@@ -245,6 +270,7 @@ router.get('/search', async (req, res) => {
 
       condiciones.push(`(${subCondicionesQuery.join(' AND ')})`);
     }
+
     if (temasFiltro.length > 0) {
       temasFiltro.forEach((tema) => {
         condiciones.push(`EXISTS (
@@ -267,6 +293,13 @@ router.get('/search', async (req, res) => {
     const countResult = await client.query(countQuery, params);
     const totalItems = parseInt(countResult.rows[0].total, 10);
 
+    const userParamIndex = paramIndex;
+    params.push(userId);
+    paramIndex++;
+
+    const limitParamIndex = paramIndex;
+    const offsetParamIndex = paramIndex + 1;
+
     const dataQuery = `
       SELECT
         p.id AS poema_id,
@@ -278,9 +311,12 @@ router.get('/search', async (req, res) => {
         p.temas_clave,
         p.eco,
         p.transgresion,
-        p.katarsis
+        p.katarsis,
+        COALESCE(lk.total_likes, 0)::int AS total_likes,
+        COALESCE(lk.liked_by_user, false) AS liked_by_user
       FROM public.poemas p
       LEFT JOIN public.autores a ON p.autor_id = a.id
+      ${buildLikesLateralJoin(`$${userParamIndex}`)}
       ${whereClause}
       ORDER BY
         CASE
@@ -295,17 +331,161 @@ router.get('/search', async (req, res) => {
           ELSE 0
         END ASC,
         (
-          (COALESCE(p.eco, 0) + COALESCE(p.transgresion, 0) + COALESCE(p.katarsis, 0))
-          / NULLIF(
-              (CASE WHEN p.eco IS NOT NULL THEN 1 ELSE 0 END) +
-              (CASE WHEN p.transgresion IS NOT NULL THEN 1 ELSE 0 END) +
-              (CASE WHEN p.katarsis IS NOT NULL THEN 1 ELSE 0 END),
-              0
-            )
+          (
+            (COALESCE(p.eco, 0) + COALESCE(p.transgresion, 0) + COALESCE(p.katarsis, 0))
+            / NULLIF(
+                (CASE WHEN p.eco IS NOT NULL THEN 1 ELSE 0 END) +
+                (CASE WHEN p.transgresion IS NOT NULL THEN 1 ELSE 0 END) +
+                (CASE WHEN p.katarsis IS NOT NULL THEN 1 ELSE 0 END),
+                0
+              )
+          )
+          + CASE WHEN a.usuario_id IS NOT NULL THEN 15 ELSE 0 END
+          + LEAST(LN(1 + COALESCE(lk.total_likes, 0)::numeric) * 6, 20)
         ) DESC NULLS LAST,
+        COALESCE(lk.total_likes, 0) DESC,
         a.fecha_fallecimiento ASC NULLS LAST,
         p.id ASC
-      LIMIT $${paramIndex} OFFSET $${paramIndex + 1};
+      LIMIT $${limitParamIndex} OFFSET $${offsetParamIndex};
+    `;
+
+    const queryParams = [...params, limit, offset];
+    const result = await client.query(dataQuery, queryParams);
+
+    res.json({
+      data: result.rows,
+      meta: {
+        totalItems,
+      },
+    });
+  } catch (err) {
+    console.error('🔥 Error en la búsqueda:', err.message);
+    res.status(500).json({ error: 'Error al realizar la búsqueda', detalle: err.message });
+  } finally {
+    if (client) client.release();
+  }
+});
+router.get('/search', async (req, res) => {
+  const queryTerm = req.query.q || '';
+  const temasParam = req.query.temas || '';
+  const temasFiltro = temasParam ? temasParam.split(',').filter(Boolean) : [];
+
+  const parsedUserId = req.query.userId ? Number.parseInt(req.query.userId, 10) : null;
+  const userId = Number.isInteger(parsedUserId) && parsedUserId > 0 ? parsedUserId : null;
+
+  const limit = parseInt(req.query.limit, 10) || 20;
+  const offset = parseInt(req.query.offset, 10) || 0;
+
+  let client;
+  try {
+    client = await pool.connect();
+  } catch (connErr) {
+    console.error('❌ Error crítico al conectar con PostgreSQL:', connErr.message);
+    return res.status(500).json({
+      error: 'Error de conexión con la base de datos',
+      detalle: connErr.message,
+    });
+  }
+
+  try {
+    const condiciones = [];
+    const params = [];
+    let paramIndex = 1;
+
+    if (queryTerm) {
+      const palabras = queryTerm.trim().replace(/\s+/g, ' ').split(' ');
+      const subCondicionesQuery = [];
+
+      palabras.forEach((palabra) => {
+        subCondicionesQuery.push(
+          `(
+            LOWER(public.unaccent(COALESCE(p.texto_busqueda::text, ''))) ILIKE LOWER(public.unaccent($${paramIndex}::text))
+            OR LOWER(public.unaccent(COALESCE(p.titulo::text, ''))) ILIKE LOWER(public.unaccent($${paramIndex}::text))
+          )`
+        );
+        params.push(`%${palabra}%`);
+        paramIndex++;
+      });
+
+      condiciones.push(`(${subCondicionesQuery.join(' AND ')})`);
+    }
+
+    if (temasFiltro.length > 0) {
+      temasFiltro.forEach((tema) => {
+        condiciones.push(`EXISTS (
+          SELECT 1
+          FROM jsonb_array_elements_text(p.temas_clave) AS tema_item
+          WHERE LOWER(public.unaccent(CAST(tema_item AS TEXT))) ILIKE LOWER(public.unaccent(CAST($${paramIndex} AS TEXT)))
+        )`);
+        params.push(`%${tema.trim()}%`);
+        paramIndex++;
+      });
+    }
+
+    const whereClause = condiciones.length > 0 ? `WHERE ${condiciones.join(' AND ')}` : '';
+
+    const countQuery = `
+      SELECT COUNT(p.id) AS total
+      FROM public.poemas p
+      ${whereClause};
+    `;
+    const countResult = await client.query(countQuery, params);
+    const totalItems = parseInt(countResult.rows[0].total, 10);
+
+    const userParamIndex = paramIndex;
+    params.push(userId);
+    paramIndex++;
+
+    const limitParamIndex = paramIndex;
+    const offsetParamIndex = paramIndex + 1;
+
+    const dataQuery = `
+      SELECT
+        p.id AS poema_id,
+        p.titulo AS titulo_poema,
+        p.fecha_creacion,
+        a.nombre AS autor_nombre,
+        a.imagen_url AS autor_imagen,
+        '/poema/' || p.id AS enlace_poema,
+        p.temas_clave,
+        p.eco,
+        p.transgresion,
+        p.katarsis,
+        COALESCE(lk.total_likes, 0)::int AS total_likes,
+        COALESCE(lk.liked_by_user, false) AS liked_by_user
+      FROM public.poemas p
+      LEFT JOIN public.autores a ON p.autor_id = a.id
+      ${buildLikesLateralJoin(`$${userParamIndex}`)}
+      ${whereClause}
+      ORDER BY
+        CASE
+          WHEN (
+            (CASE WHEN p.eco IS NOT NULL THEN 1 ELSE 0 END) +
+            (CASE WHEN p.transgresion IS NOT NULL THEN 1 ELSE 0 END) +
+            (CASE WHEN p.katarsis IS NOT NULL THEN 1 ELSE 0 END)
+          ) = 0 THEN 1
+          WHEN COALESCE(p.eco, 0) = 0
+           AND COALESCE(p.transgresion, 0) = 0
+           AND COALESCE(p.katarsis, 0) = 0 THEN 1
+          ELSE 0
+        END ASC,
+        (
+          (
+            (COALESCE(p.eco, 0) + COALESCE(p.transgresion, 0) + COALESCE(p.katarsis, 0))
+            / NULLIF(
+                (CASE WHEN p.eco IS NOT NULL THEN 1 ELSE 0 END) +
+                (CASE WHEN p.transgresion IS NOT NULL THEN 1 ELSE 0 END) +
+                (CASE WHEN p.katarsis IS NOT NULL THEN 1 ELSE 0 END),
+                0
+              )
+          )
+          + CASE WHEN a.usuario_id IS NOT NULL THEN 15 ELSE 0 END
+          + LEAST(LN(1 + COALESCE(lk.total_likes, 0)::numeric) * 6, 20)
+        ) DESC NULLS LAST,
+        COALESCE(lk.total_likes, 0) DESC,
+        a.fecha_fallecimiento ASC NULLS LAST,
+        p.id ASC
+      LIMIT $${limitParamIndex} OFFSET $${offsetParamIndex};
     `;
 
     const queryParams = [...params, limit, offset];
@@ -338,6 +518,75 @@ router.get('/cuenta/total', async (req, res) => {
     if (client) client.release();
   }
 });
+router.post('/:id/like', async (req, res) => {
+  const poemaId = Number.parseInt(req.params.id, 10);
+  const usuarioId = Number.parseInt(req.body?.userId, 10);
+
+  if (!Number.isInteger(poemaId) || poemaId <= 0) {
+    return res.status(400).json({ error: 'ID de poema inválido' });
+  }
+  if (!Number.isInteger(usuarioId) || usuarioId <= 0) {
+    return res.status(400).json({ error: 'userId inválido' });
+  }
+
+  let client;
+  try {
+    client = await pool.connect();
+    await client.query('BEGIN');
+
+    // Comprobar que el poema existe
+    const poemaRes = await client.query(
+      'SELECT id FROM public.poemas WHERE id = $1',
+      [poemaId]
+    );
+    if (poemaRes.rowCount === 0) {
+      await client.query('ROLLBACK');
+      return res.status(404).json({ error: 'Poema no encontrado' });
+    }
+
+    // Intentar quitar el like si ya existía
+    const delRes = await client.query(
+      `DELETE FROM public.poema_likes
+       WHERE usuario_id = $1 AND poema_id = $2
+       RETURNING poema_id`,
+      [usuarioId, poemaId]
+    );
+
+    let liked = false;
+    if (delRes.rowCount === 0) {
+      await client.query(
+        `INSERT INTO public.poema_likes (usuario_id, poema_id)
+         VALUES ($1, $2)
+         ON CONFLICT (usuario_id, poema_id) DO NOTHING`,
+        [usuarioId, poemaId]
+      );
+      liked = true;
+    }
+
+    const countRes = await client.query(
+      'SELECT COUNT(*)::int AS total_likes FROM public.poema_likes WHERE poema_id = $1',
+      [poemaId]
+    );
+
+    await client.query('COMMIT');
+
+    return res.json({
+      poema_id: poemaId,
+      liked,
+      total_likes: countRes.rows[0].total_likes,
+    });
+  } catch (err) {
+    if (client) {
+      try {
+        await client.query('ROLLBACK');
+      } catch (_) {}
+    }
+    console.error('Error al alternar like:', err.message);
+    return res.status(500).json({ error: 'Error al actualizar me gusta' });
+  } finally {
+    if (client) client.release();
+  }
+});
 
 router.get('/top/analisis', async (req, res) => {
   let client;
@@ -363,268 +612,6 @@ router.get('/top/analisis', async (req, res) => {
   }
 });
 
-router.post('/guardar-version', async (req, res) => {
-  const {
-    userId = null,
-    email = null,
-    poemId = null,
-    poemaId: bodyPoemaId = null,
-    titulo = 'Poema sin título',
-    contenido = '',
-    plainText,
-    editorStateJSON = null,
-    hito_vital,
-    hitoVital,
-    temas,
-    temas_clave,
-    modoDirecto = false,
-    sinVersiones = false,
-    publicar = false,
-  } = req.body || {};
-
-  const numericUserId = Number(userId);
-  const hasValidUserId = Number.isInteger(numericUserId) && numericUserId > 0;
-  const normalizedEmail = typeof email === 'string' ? email.trim().toLowerCase() : '';
-
-  if (!hasValidUserId && !normalizedEmail) {
-    return res.status(400).json({ error: 'userId o email válido es obligatorio' });
-  }
-
-  const textoFinal = typeof contenido === 'string' ? contenido : plainText || '';
-  const tituloFinal = String(titulo || 'Poema sin título').trim() || 'Poema sin título';
-  const rawId = poemId ?? bodyPoemaId;
-
-  let client;
-  try {
-    client = await pool.connect();
-  } catch (connErr) {
-    return res.status(500).json({
-      error: 'Error de conexión con la base de datos',
-      detalle: connErr.message,
-    });
-  }
-
-  try {
-    await client.query('BEGIN');
-
-    let autorId = null;
-    let usuarioRow = null;
-
-    if (hasValidUserId) {
-      const userRes = await client.query(
-        'SELECT id, nombre, email, rol FROM public.usuarios WHERE id = $1',
-        [numericUserId]
-      );
-      if (userRes.rowCount > 0) usuarioRow = userRes.rows[0];
-    }
-
-    if (!usuarioRow && normalizedEmail) {
-      const byEmailRes = await client.query(
-        'SELECT id, nombre, email, rol FROM public.usuarios WHERE LOWER(TRIM(email)) = $1',
-        [normalizedEmail]
-      );
-      if (byEmailRes.rowCount > 0) usuarioRow = byEmailRes.rows[0];
-    }
-
-    if (usuarioRow) {
-      const autorRes = await client.query(
-        'SELECT id FROM public.autores WHERE usuario_id = $1',
-        [usuarioRow.id]
-      );
-      if (autorRes.rowCount > 0) {
-        autorId = autorRes.rows[0].id;
-      } else {
-        const nuevoAutor = await client.query(
-          'INSERT INTO public.autores (nombre, usuario_id) VALUES ($1, $2) RETURNING id',
-          [usuarioRow.nombre || `Usuario ${usuarioRow.id}`, usuarioRow.id]
-        );
-        autorId = nuevoAutor.rows[0].id;
-      }
-    } else if (hasValidUserId) {
-      const autorByIdRes = await client.query(
-        'SELECT id FROM public.autores WHERE id = $1',
-        [numericUserId]
-      );
-      if (autorByIdRes.rowCount === 0) {
-        await client.query('ROLLBACK');
-        return res.status(404).json({ error: 'Usuario o autor no encontrado' });
-      }
-      autorId = autorByIdRes.rows[0].id;
-    } else {
-      await client.query('ROLLBACK');
-      return res.status(404).json({ error: 'Usuario o autor no encontrado' });
-    }
-
-    const admin = await esAdmin(client, {
-      userId: usuarioRow?.id ?? (hasValidUserId ? numericUserId : null),
-      email: usuarioRow?.email ?? normalizedEmail,
-    });
-
-    const parsedId =
-      rawId !== null && rawId !== undefined && rawId !== '' ? Number(rawId) : null;
-    let targetPoemId = Number.isInteger(parsedId) && parsedId > 0 ? parsedId : null;
-    let estadoActual = 'borrador';
-    let esPoemaAjeno = false;
-    let temasFinales = [];
-
-    const lexicalObj =
-      typeof editorStateJSON === 'string'
-        ? (() => {
-            try {
-              return JSON.parse(editorStateJSON);
-            } catch (_) {
-              return editorStateJSON;
-            }
-          })()
-        : editorStateJSON;
-
-    if (!targetPoemId) {
-      const resolvedNew = resolveTemasClaveForSave({
-        hito_vital,
-        hitoVital,
-        temas,
-        temas_clave,
-        existingTemasClave: [],
-      });
-      temasFinales = resolvedNew ?? [];
-
-      const analisisPayload = lexicalObj ? JSON.stringify({ lexical_state: lexicalObj }) : null;
-      const insertPoema = await client.query(
-        `INSERT INTO public.poemas (titulo, autor_id, estado, temas_clave, analisis_orfeo)
-         VALUES ($1, $2, 'borrador', $3::jsonb, $4::jsonb)
-         RETURNING id, titulo, autor_id, estado, temas_clave, fecha_creacion`,
-        [tituloFinal, autorId, JSON.stringify(temasFinales), analisisPayload]
-      );
-      targetPoemId = insertPoema.rows[0].id;
-      estadoActual = insertPoema.rows[0].estado || 'borrador';
-      const insSplit = splitTemasClave(insertPoema.rows[0].temas_clave);
-      temasFinales = composeTemasClave(insSplit.hitoVital, insSplit.tags);
-    } else {
-      const checkPoema = await client.query(
-        'SELECT id, autor_id, estado, temas_clave, analisis_orfeo FROM public.poemas WHERE id = $1',
-        [targetPoemId]
-      );
-      if (checkPoema.rowCount === 0) {
-        await client.query('ROLLBACK');
-        return res.status(404).json({ error: 'Poema no encontrado' });
-      }
-
-      esPoemaAjeno = checkPoema.rows[0].autor_id !== autorId;
-      if (esPoemaAjeno && !admin) {
-        await client.query('ROLLBACK');
-        return res.status(403).json({ error: 'El poema no pertenece a este usuario' });
-      }
-
-      estadoActual = checkPoema.rows[0].estado || 'borrador';
-
-      const resolvedUpdate = resolveTemasClaveForSave({
-        hito_vital,
-        hitoVital,
-        temas,
-        temas_clave,
-        existingTemasClave: checkPoema.rows[0].temas_clave,
-      });
-      const curSplit = splitTemasClave(checkPoema.rows[0].temas_clave);
-      temasFinales =
-        resolvedUpdate ?? composeTemasClave(curSplit.hitoVital, curSplit.tags);
-
-      const analisisActual =
-        checkPoema.rows[0].analisis_orfeo && typeof checkPoema.rows[0].analisis_orfeo === 'object'
-          ? checkPoema.rows[0].analisis_orfeo
-          : {};
-
-      const siguienteAnalisis = lexicalObj
-        ? JSON.stringify({ ...analisisActual, lexical_state: lexicalObj })
-        : JSON.stringify(analisisActual);
-
-      await client.query(
-        `UPDATE public.poemas
-         SET titulo = $1,
-             temas_clave = $2::jsonb,
-             analisis_orfeo = $3::jsonb
-         WHERE id = $4`,
-        [tituloFinal, JSON.stringify(temasFinales), siguienteAnalisis, targetPoemId]
-      );
-    }
-
-    const omitirVersiones = admin && (Boolean(modoDirecto) || Boolean(sinVersiones) || esPoemaAjeno);
-    let savedVersion = null;
-
-    if (!omitirVersiones) {
-      const versionInsert = await client.query(
-        `INSERT INTO public.versiones_poema (poema_id, contenido)
-         VALUES ($1, $2)
-         RETURNING *`,
-        [targetPoemId, textoFinal]
-      );
-      savedVersion = versionInsert.rows[0];
-
-      if (savedVersion?.id) {
-        if (publicar) {
-          await client.query(
-            `UPDATE public.poemas
-             SET estado = 'publicado',
-                 version_publicada_id = $1
-             WHERE id = $2`,
-            [savedVersion.id, targetPoemId]
-          );
-          estadoActual = 'publicado';
-        } else {
-          await client.query(
-            `UPDATE public.poemas
-             SET version_publicada_id = COALESCE(version_publicada_id, $1)
-             WHERE id = $2`,
-            [savedVersion.id, targetPoemId]
-          );
-        }
-      }
-    }
-
-    await client.query('SAVEPOINT sp_estructura');
-    try {
-      await reemplazarEstructuraPoema(client, targetPoemId, textoFinal);
-      await client.query('RELEASE SAVEPOINT sp_estructura');
-    } catch (structErr) {
-      await client.query('ROLLBACK TO SAVEPOINT sp_estructura');
-      console.warn('⚠️ Aviso al sincronizar estrofas/versos:', structErr.message);
-    }
-
-    await client.query('COMMIT');
-
-    const { hitoVital: respHito } = splitTemasClave(temasFinales);
-
-    return res.status(200).json({
-      ok: true,
-      poemId: targetPoemId,
-      titulo: tituloFinal,
-      estado: estadoActual,
-      hito_vital: respHito || null,
-      temas_clave: temasFinales,
-      version: savedVersion,
-      text_hash: computeTextHash(textoFinal),
-      omitirVersiones,
-    });
-  } catch (err) {
-    try {
-      await client.query('ROLLBACK');
-    } catch (_) {}
-    console.error('🔥 Error en /guardar-version:', {
-      message: err.message,
-      code: err.code,
-      detail: err.detail,
-      column: err.column,
-      table: err.table,
-    });
-    return res.status(500).json({
-      error: 'Error al guardar la versión del poema',
-      detalle: err.message,
-      code: err.code || null,
-      db_detail: err.detail || null,
-    });
-  } finally {
-    if (client) client.release();
-  }
-});
 
 router.get('/', async (req, res) => {
   let client;
@@ -1337,17 +1324,25 @@ router.get('/:id/relacionados', async (req, res) => {
 
   try {
     const actualRes = await client.query(
-      'SELECT eco, transgresion, katarsis FROM public.poemas WHERE id = $1',
+      'SELECT eco, transgresion, katarsis, temas_clave FROM public.poemas WHERE id = $1',
       [poemaId]
     );
     if (actualRes.rows.length === 0) {
       return res.status(404).json({ error: 'Poema no encontrado' });
     }
 
-    const { eco, transgresion, katarsis } = actualRes.rows[0];
+    const { eco, transgresion, katarsis, temas_clave: temasActualesRaw } = actualRes.rows[0];
+    const temasActuales = Array.isArray(temasActualesRaw)
+      ? temasActualesRaw.map((t) => String(t).trim().toLowerCase()).filter(Boolean)
+      : [];
 
     const query = `
-      WITH poemas_con_distancia AS (
+      WITH temas_actuales AS (
+        SELECT DISTINCT LOWER(BTRIM(val)) AS tema
+        FROM jsonb_array_elements_text($7::jsonb) AS val
+        WHERE BTRIM(val) <> ''
+      ),
+      poemas_con_distancia AS (
         SELECT
           p.id AS poema_id,
           p.titulo AS titulo_poema,
@@ -1357,6 +1352,29 @@ router.get('/:id/relacionados', async (req, res) => {
           p.eco,
           p.transgresion,
           p.katarsis,
+          COALESCE(p.temas_clave, '[]'::jsonb) AS temas_clave,
+          CASE
+            WHEN jsonb_typeof(COALESCE(p.temas_clave, '[]'::jsonb)) = 'array'
+             AND jsonb_array_length(COALESCE(p.temas_clave, '[]'::jsonb)) > 0
+            THEN p.temas_clave->>0
+            ELSE NULL
+          END AS hito_vital,
+          COALESCE(
+            (
+              SELECT jsonb_agg(elem)
+              FROM (
+                SELECT elem
+                FROM jsonb_array_elements_text(COALESCE(p.temas_clave, '[]'::jsonb)) WITH ORDINALITY AS t(elem, ord)
+                WHERE ord > 1
+              ) sub
+            ),
+            '[]'::jsonb
+          ) AS categorias,
+          (
+            SELECT COUNT(*)::int
+            FROM jsonb_array_elements_text(COALESCE(p.temas_clave, '[]'::jsonb)) AS t
+            WHERE LOWER(BTRIM(t)) IN (SELECT tema FROM temas_actuales)
+          ) AS coincidencias_temas,
           (
             ABS(COALESCE(p.eco, 0) - COALESCE($2, 0)) +
             ABS(COALESCE(p.transgresion, 0) - COALESCE($3, 0)) +
@@ -1369,7 +1387,7 @@ router.get('/:id/relacionados', async (req, res) => {
       SELECT *
       FROM poemas_con_distancia
       WHERE distancia_emocional <= $5
-      ORDER BY distancia_emocional ASC, poema_id ASC
+      ORDER BY coincidencias_temas DESC, distancia_emocional ASC, poema_id ASC
       LIMIT $6;
     `;
 
@@ -1380,6 +1398,7 @@ router.get('/:id/relacionados', async (req, res) => {
       katarsis,
       distance,
       limit,
+      JSON.stringify(temasActuales),
     ]);
 
     return res.json(result.rows);
@@ -1916,6 +1935,9 @@ router.get('/:id', async (req, res) => {
     return res.status(400).json({ error: 'ID de poema inválido' });
   }
 
+  const parsedUserId = req.query.userId ? Number.parseInt(req.query.userId, 10) : null;
+  const userId = Number.isInteger(parsedUserId) && parsedUserId > 0 ? parsedUserId : null;
+
   let client;
   try {
     client = await pool.connect();
@@ -1931,6 +1953,8 @@ router.get('/:id', async (req, res) => {
          p.katarsis,
          p.temas_clave,
          p.forma_metrica AS forma_metrica_id,
+         COALESCE(lk.total_likes, 0)::int AS total_likes,
+         COALESCE(lk.liked_by_user, false) AS liked_by_user,
          CASE
            WHEN tr.id IS NOT NULL THEN jsonb_build_object(
              'id', tr.id,
@@ -1951,8 +1975,18 @@ router.get('/:id', async (req, res) => {
           tr.id::text = BTRIM(p.forma_metrica::text)
           OR LOWER(public.unaccent(tr.nombre)) = LOWER(public.unaccent(BTRIM(p.forma_metrica::text)))
         )
+       LEFT JOIN LATERAL (
+         SELECT
+           COUNT(*)::int AS total_likes,
+           CASE
+             WHEN $2::int IS NULL THEN false
+             ELSE BOOL_OR(pl.usuario_id = $2::int)
+           END AS liked_by_user
+         FROM public.poema_likes pl
+         WHERE pl.poema_id = p.id
+       ) lk ON true
        WHERE p.id = $1::bigint`,
-      [poemaIdNum]
+      [poemaIdNum, userId]
     );
 
     if (poemaResult.rows.length === 0) {
@@ -2101,4 +2135,7 @@ router.post('/:id/hito-vital', async (req, res) => {
     if (client) client.release();
   }
 });
+
+
+
 module.exports = router;
