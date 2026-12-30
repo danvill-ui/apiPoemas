@@ -313,10 +313,17 @@ router.get('/search', async (req, res) => {
         p.transgresion,
         p.katarsis,
         COALESCE(lk.total_likes, 0)::int AS total_likes,
-        COALESCE(lk.liked_by_user, false) AS liked_by_user
+        COALESCE(lk.liked_by_user, false) AS liked_by_user,
+        COALESCE(cm.total_comentarios, 0)::int AS total_comentarios
       FROM public.poemas p
       LEFT JOIN public.autores a ON p.autor_id = a.id
       ${buildLikesLateralJoin(`$${userParamIndex}`)}
+      LEFT JOIN LATERAL (
+        SELECT COUNT(*)::int AS total_comentarios
+        FROM public.poema_comentarios pc
+        WHERE pc.poema_id = p.id
+          AND pc.estado = 'visible'
+      ) cm ON true
       ${whereClause}
       ORDER BY
         CASE
@@ -342,8 +349,10 @@ router.get('/search', async (req, res) => {
           )
           + CASE WHEN a.usuario_id IS NOT NULL THEN 15 ELSE 0 END
           + LEAST(LN(1 + COALESCE(lk.total_likes, 0)::numeric) * 6, 20)
+          + LEAST(LN(1 + COALESCE(cm.total_comentarios, 0)::numeric) * 5, 15)
         ) DESC NULLS LAST,
         COALESCE(lk.total_likes, 0) DESC,
+        COALESCE(cm.total_comentarios, 0) DESC,
         a.fecha_fallecimiento ASC NULLS LAST,
         p.id ASC
       LIMIT $${limitParamIndex} OFFSET $${offsetParamIndex};
@@ -365,145 +374,8 @@ router.get('/search', async (req, res) => {
     if (client) client.release();
   }
 });
-router.get('/search', async (req, res) => {
-  const queryTerm = req.query.q || '';
-  const temasParam = req.query.temas || '';
-  const temasFiltro = temasParam ? temasParam.split(',').filter(Boolean) : [];
 
-  const parsedUserId = req.query.userId ? Number.parseInt(req.query.userId, 10) : null;
-  const userId = Number.isInteger(parsedUserId) && parsedUserId > 0 ? parsedUserId : null;
 
-  const limit = parseInt(req.query.limit, 10) || 20;
-  const offset = parseInt(req.query.offset, 10) || 0;
-
-  let client;
-  try {
-    client = await pool.connect();
-  } catch (connErr) {
-    console.error('❌ Error crítico al conectar con PostgreSQL:', connErr.message);
-    return res.status(500).json({
-      error: 'Error de conexión con la base de datos',
-      detalle: connErr.message,
-    });
-  }
-
-  try {
-    const condiciones = [];
-    const params = [];
-    let paramIndex = 1;
-
-    if (queryTerm) {
-      const palabras = queryTerm.trim().replace(/\s+/g, ' ').split(' ');
-      const subCondicionesQuery = [];
-
-      palabras.forEach((palabra) => {
-        subCondicionesQuery.push(
-          `(
-            LOWER(public.unaccent(COALESCE(p.texto_busqueda::text, ''))) ILIKE LOWER(public.unaccent($${paramIndex}::text))
-            OR LOWER(public.unaccent(COALESCE(p.titulo::text, ''))) ILIKE LOWER(public.unaccent($${paramIndex}::text))
-          )`
-        );
-        params.push(`%${palabra}%`);
-        paramIndex++;
-      });
-
-      condiciones.push(`(${subCondicionesQuery.join(' AND ')})`);
-    }
-
-    if (temasFiltro.length > 0) {
-      temasFiltro.forEach((tema) => {
-        condiciones.push(`EXISTS (
-          SELECT 1
-          FROM jsonb_array_elements_text(p.temas_clave) AS tema_item
-          WHERE LOWER(public.unaccent(CAST(tema_item AS TEXT))) ILIKE LOWER(public.unaccent(CAST($${paramIndex} AS TEXT)))
-        )`);
-        params.push(`%${tema.trim()}%`);
-        paramIndex++;
-      });
-    }
-
-    const whereClause = condiciones.length > 0 ? `WHERE ${condiciones.join(' AND ')}` : '';
-
-    const countQuery = `
-      SELECT COUNT(p.id) AS total
-      FROM public.poemas p
-      ${whereClause};
-    `;
-    const countResult = await client.query(countQuery, params);
-    const totalItems = parseInt(countResult.rows[0].total, 10);
-
-    const userParamIndex = paramIndex;
-    params.push(userId);
-    paramIndex++;
-
-    const limitParamIndex = paramIndex;
-    const offsetParamIndex = paramIndex + 1;
-
-    const dataQuery = `
-      SELECT
-        p.id AS poema_id,
-        p.titulo AS titulo_poema,
-        p.fecha_creacion,
-        a.nombre AS autor_nombre,
-        a.imagen_url AS autor_imagen,
-        '/poema/' || p.id AS enlace_poema,
-        p.temas_clave,
-        p.eco,
-        p.transgresion,
-        p.katarsis,
-        COALESCE(lk.total_likes, 0)::int AS total_likes,
-        COALESCE(lk.liked_by_user, false) AS liked_by_user
-      FROM public.poemas p
-      LEFT JOIN public.autores a ON p.autor_id = a.id
-      ${buildLikesLateralJoin(`$${userParamIndex}`)}
-      ${whereClause}
-      ORDER BY
-        CASE
-          WHEN (
-            (CASE WHEN p.eco IS NOT NULL THEN 1 ELSE 0 END) +
-            (CASE WHEN p.transgresion IS NOT NULL THEN 1 ELSE 0 END) +
-            (CASE WHEN p.katarsis IS NOT NULL THEN 1 ELSE 0 END)
-          ) = 0 THEN 1
-          WHEN COALESCE(p.eco, 0) = 0
-           AND COALESCE(p.transgresion, 0) = 0
-           AND COALESCE(p.katarsis, 0) = 0 THEN 1
-          ELSE 0
-        END ASC,
-        (
-          (
-            (COALESCE(p.eco, 0) + COALESCE(p.transgresion, 0) + COALESCE(p.katarsis, 0))
-            / NULLIF(
-                (CASE WHEN p.eco IS NOT NULL THEN 1 ELSE 0 END) +
-                (CASE WHEN p.transgresion IS NOT NULL THEN 1 ELSE 0 END) +
-                (CASE WHEN p.katarsis IS NOT NULL THEN 1 ELSE 0 END),
-                0
-              )
-          )
-          + CASE WHEN a.usuario_id IS NOT NULL THEN 15 ELSE 0 END
-          + LEAST(LN(1 + COALESCE(lk.total_likes, 0)::numeric) * 6, 20)
-        ) DESC NULLS LAST,
-        COALESCE(lk.total_likes, 0) DESC,
-        a.fecha_fallecimiento ASC NULLS LAST,
-        p.id ASC
-      LIMIT $${limitParamIndex} OFFSET $${offsetParamIndex};
-    `;
-
-    const queryParams = [...params, limit, offset];
-    const result = await client.query(dataQuery, queryParams);
-
-    res.json({
-      data: result.rows,
-      meta: {
-        totalItems,
-      },
-    });
-  } catch (err) {
-    console.error('🔥 Error en la búsqueda:', err.message);
-    res.status(500).json({ error: 'Error al realizar la búsqueda', detalle: err.message });
-  } finally {
-    if (client) client.release();
-  }
-});
 
 router.get('/cuenta/total', async (req, res) => {
   let client;
@@ -2251,6 +2123,212 @@ router.post('/:id/hito-vital', async (req, res) => {
       error: 'Error al actualizar el hito vital',
       detalle: err.message,
     });
+  } finally {
+    if (client) client.release();
+  }
+});
+
+function parsePositiveIntId(val) {
+  const n = Number(val);
+  return Number.isInteger(n) && n > 0 ? n : null;
+}
+
+function getComentarioActor(req) {
+  const userId = parsePositiveIntId(req.user?.id ?? req.body?.userId ?? req.body?.usuarioId);
+  const email = req.user?.email ?? req.body?.email ?? null;
+  return { userId, email };
+}
+
+// GET /:id/comentarios
+router.get('/:id/comentarios', async (req, res) => {
+  const poemId = parsePositiveIntId(req.params.id);
+  if (!poemId) {
+    return res.status(400).json({ error: 'ID de poema no válido' });
+  }
+
+  const limit = Math.min(100, Math.max(1, parseInt(req.query.limit, 10) || 50));
+  const offset = Math.max(0, parseInt(req.query.offset, 10) || 0);
+
+  let client;
+  try {
+    client = await pool.connect();
+    const { rows } = await client.query(
+      `SELECT c.id,
+              c.poema_id,
+              c.usuario_id,
+              u.nombre AS autor_nombre,
+              c.padre_id,
+              c.comentario,
+              c.creado_en,
+              c.actualizado_en
+         FROM public.poema_comentarios c
+         JOIN public.usuarios u ON u.id = c.usuario_id
+        WHERE c.poema_id = $1
+          AND c.estado = 'visible'
+        ORDER BY c.creado_en ASC
+        LIMIT $2 OFFSET $3`,
+      [poemId, limit, offset]
+    );
+    return res.json({ comentarios: rows });
+  } catch (err) {
+    console.error('❌ Error al listar comentarios:', err.message);
+    return res.status(500).json({ error: 'Error al obtener los comentarios' });
+  } finally {
+    if (client) client.release();
+  }
+});
+
+// POST /:id/comentarios
+router.get('/:id/comentarios', async (req, res) => {
+  const poemId = parsePositiveIntId(req.params.id);
+  if (!poemId) {
+    return res.status(400).json({ error: 'ID de poema no válido' });
+  }
+
+  const limit = Math.min(100, Math.max(1, parseInt(req.query.limit, 10) || 50));
+  const offset = Math.max(0, parseInt(req.query.offset, 10) || 0);
+
+  let client;
+  try {
+    client = await pool.connect();
+
+    const countRes = await client.query(
+      `SELECT COUNT(*)::int AS total
+         FROM public.poema_comentarios
+        WHERE poema_id = $1
+          AND estado = 'visible'`,
+      [poemId]
+    );
+    const total = countRes.rows[0]?.total ?? 0;
+
+    const { rows } = await client.query(
+      `SELECT c.id,
+              c.poema_id,
+              c.usuario_id,
+              u.nombre AS autor_nombre,
+              c.padre_id,
+              c.comentario,
+              c.creado_en,
+              c.actualizado_en
+         FROM public.poema_comentarios c
+         JOIN public.usuarios u ON u.id = c.usuario_id
+        WHERE c.poema_id = $1
+          AND c.estado = 'visible'
+        ORDER BY c.creado_en ASC
+        LIMIT $2 OFFSET $3`,
+      [poemId, limit, offset]
+    );
+
+    return res.json({ comentarios: rows, total });
+  } catch (err) {
+    console.error('❌ Error al listar comentarios:', err.message);
+    return res.status(500).json({ error: 'Error al obtener los comentarios' });
+  } finally {
+    if (client) client.release();
+  }
+});
+
+// PATCH /:id/comentarios/:comentarioId
+router.patch('/:id/comentarios/:comentarioId', async (req, res) => {
+  const poemId = parsePositiveIntId(req.params.id);
+  const comentarioId = parsePositiveIntId(req.params.comentarioId);
+  const { userId, email } = getComentarioActor(req);
+  const texto = typeof req.body?.comentario === 'string' ? req.body.comentario.trim() : '';
+
+  if (!poemId || !comentarioId) {
+    return res.status(400).json({ error: 'Parámetros no válidos' });
+  }
+  if (!userId) {
+    return res.status(401).json({ error: 'Usuario no autenticado' });
+  }
+  if (!texto || texto.length > 2000) {
+    return res.status(400).json({ error: 'El comentario debe tener entre 1 y 2000 caracteres' });
+  }
+
+  let client;
+  try {
+    client = await pool.connect();
+
+    const existing = await client.query(
+      `SELECT id, usuario_id, estado
+         FROM public.poema_comentarios
+        WHERE id = $1 AND poema_id = $2`,
+      [comentarioId, poemId]
+    );
+    if (existing.rowCount === 0) {
+      return res.status(404).json({ error: 'Comentario no encontrado' });
+    }
+    if (existing.rows[0].estado !== 'visible') {
+      return res.status(409).json({ error: 'No se puede editar un comentario eliminado u oculto' });
+    }
+
+    const admin = await esAdmin(client, { userId, email });
+    if (!admin && existing.rows[0].usuario_id !== userId) {
+      return res.status(403).json({ error: 'Sin permisos para editar este comentario' });
+    }
+
+    const { rows } = await client.query(
+      `UPDATE public.poema_comentarios
+          SET comentario = $1,
+              actualizado_en = NOW()
+        WHERE id = $2
+        RETURNING id, poema_id, usuario_id, padre_id, comentario, estado, creado_en, actualizado_en`,
+      [texto, comentarioId]
+    );
+
+    return res.json({ comentario: rows[0] });
+  } catch (err) {
+    console.error('❌ Error al editar comentario:', err.message);
+    return res.status(500).json({ error: 'Error al actualizar el comentario' });
+  } finally {
+    if (client) client.release();
+  }
+});
+
+// DELETE /:id/comentarios/:comentarioId (borrado lógico)
+router.delete('/:id/comentarios/:comentarioId', async (req, res) => {
+  const poemId = parsePositiveIntId(req.params.id);
+  const comentarioId = parsePositiveIntId(req.params.comentarioId);
+  const { userId, email } = getComentarioActor(req);
+
+  if (!poemId || !comentarioId) {
+    return res.status(400).json({ error: 'Parámetros no válidos' });
+  }
+  if (!userId) {
+    return res.status(401).json({ error: 'Usuario no autenticado' });
+  }
+
+  let client;
+  try {
+    client = await pool.connect();
+
+    const existing = await client.query(
+      `SELECT id, usuario_id
+         FROM public.poema_comentarios
+        WHERE id = $1 AND poema_id = $2`,
+      [comentarioId, poemId]
+    );
+    if (existing.rowCount === 0) {
+      return res.status(404).json({ error: 'Comentario no encontrado' });
+    }
+
+    const admin = await esAdmin(client, { userId, email });
+    if (!admin && existing.rows[0].usuario_id !== userId) {
+      return res.status(403).json({ error: 'Sin permisos para borrar este comentario' });
+    }
+
+    await client.query(
+      `UPDATE public.poema_comentarios
+          SET estado = 'eliminado',
+              actualizado_en = NOW()
+        WHERE id = $1`,
+      [comentarioId]
+    );
+
+    return res.json({ ok: true, id: comentarioId });
+  } catch (err) {
+    console.error('❌ Error al borrar comentario:', err.message);
+    return res.status(500).json({ error: 'Error al borrar el comentario' });
   } finally {
     if (client) client.release();
   }
