@@ -50,6 +50,104 @@ async function esAdmin(client, { userId, email } = {}) {
   return false;
 }
 
+const MAX_TEMAS_CLAVE = 11;
+const HITOS_VITALES = [
+  'nacimiento',
+  'matrimonio',
+  'duelo',
+  'muerte',
+  'amor',
+  'amistad',
+  'guerra',
+  'naturaleza',
+  'viaje',
+  'religión',
+];
+
+function normalizeHitoVital(value) {
+  if (value === null || value === undefined) return '';
+  const clean = String(value).trim().toLowerCase();
+  if (!clean) return '';
+  const normalized = clean === 'religion' ? 'religión' : clean;
+  return HITOS_VITALES.includes(normalized) ? normalized : '';
+}
+
+function normalizeRawTemasList(input) {
+  let rawList = [];
+  if (Array.isArray(input)) {
+    rawList = input;
+  } else if (typeof input === 'string') {
+    const trimmed = input.trim();
+    if (trimmed.startsWith('[')) {
+      try {
+        const parsed = JSON.parse(trimmed);
+        rawList = Array.isArray(parsed) ? parsed : trimmed.split(',');
+      } catch (_) {
+        rawList = trimmed.split(',');
+      }
+    } else {
+      rawList = trimmed.split(',');
+    }
+  }
+
+  return Array.from(
+    new Set(
+      rawList
+        .map((t) => (typeof t === 'string' ? t : t?.nombre ?? t?.tema ?? t?.tag ?? ''))
+        .map((t) => String(t).trim().toLowerCase())
+        .filter(Boolean)
+    )
+  );
+}
+
+function splitTemasClave(input) {
+  const cleanList = normalizeRawTemasList(input);
+  const firstAsHito = normalizeHitoVital(cleanList[0]);
+
+  if (firstAsHito) {
+    return { hitoVital: firstAsHito, tags: cleanList.slice(1, MAX_TEMAS_CLAVE) };
+  }
+  return { hitoVital: '', tags: cleanList.slice(0, MAX_TEMAS_CLAVE - 1) };
+}
+
+function composeTemasClave(hitoVital, tags = []) {
+  const hito = normalizeHitoVital(hitoVital);
+  const rest = normalizeRawTemasList(tags)
+    .filter((t) => t !== hito)
+    .slice(0, MAX_TEMAS_CLAVE - (hito ? 1 : 0));
+
+  return hito ? [hito, ...rest] : rest;
+}
+
+function resolveTemasClaveForSave({
+  hito_vital,
+  hitoVital,
+  temas,
+  temas_clave,
+  existingTemasClave = null,
+}) {
+  const explicitHitoRaw = hito_vital !== undefined ? hito_vital : hitoVital;
+  const rawList = temas_clave !== undefined ? temas_clave : temas;
+
+  if (explicitHitoRaw === undefined && rawList === undefined) return null;
+
+  const existingSplit = splitTemasClave(existingTemasClave ?? []);
+
+  if (explicitHitoRaw === undefined) {
+    const incomingSplit = splitTemasClave(rawList);
+    const hito = incomingSplit.hitoVital || existingSplit.hitoVital;
+    return composeTemasClave(hito, incomingSplit.tags);
+  }
+
+  const clearHito =
+    explicitHitoRaw === null || explicitHitoRaw === '' || explicitHitoRaw === false;
+  const hito = clearHito ? '' : normalizeHitoVital(explicitHitoRaw);
+  const incomingSplit = rawList !== undefined ? splitTemasClave(rawList) : null;
+  const tagsBase = incomingSplit ? incomingSplit.tags : existingSplit.tags;
+
+  return composeTemasClave(hito, tagsBase);
+}
+
 async function reemplazarEstructuraPoema(client, poemId, textoPlano) {
   const normalizado = String(textoPlano || '').replace(/\r\n/g, '\n').trim();
 
@@ -114,10 +212,8 @@ router.get('/search', async (req, res) => {
   const temasParam = req.query.temas || '';
   const temasFiltro = temasParam ? temasParam.split(',').filter(Boolean) : [];
 
-  const parsedLimit = parseInt(req.query.limit, 10);
-  const parsedOffset = parseInt(req.query.offset, 10);
-  const limit = Number.isFinite(parsedLimit) && parsedLimit > 0 ? Math.min(parsedLimit, 100) : 20;
-  const offset = Number.isFinite(parsedOffset) && parsedOffset >= 0 ? parsedOffset : 0;
+  const limit = parseInt(req.query.limit, 10) || 20;
+  const offset = parseInt(req.query.offset, 10) || 0;
 
   let client;
   try {
@@ -166,13 +262,10 @@ router.get('/search', async (req, res) => {
     const countQuery = `
       SELECT COUNT(p.id) AS total
       FROM public.poemas p
-      LEFT JOIN public.autores a ON p.autor_id = a.id
       ${whereClause};
     `;
     const countResult = await client.query(countQuery, params);
     const totalItems = parseInt(countResult.rows[0].total, 10);
-
-    const bonusUsuario = 15; // Ajusta entre 10 y 25 según cuánto quieras empujar a usuarios
 
     const dataQuery = `
       SELECT
@@ -185,8 +278,7 @@ router.get('/search', async (req, res) => {
         p.temas_clave,
         p.eco,
         p.transgresion,
-        p.katarsis,
-        (a.usuario_id IS NOT NULL) AS es_poema_usuario
+        p.katarsis
       FROM public.poemas p
       LEFT JOIN public.autores a ON p.autor_id = a.id
       ${whereClause}
@@ -203,15 +295,13 @@ router.get('/search', async (req, res) => {
           ELSE 0
         END ASC,
         (
-          (
-            (COALESCE(p.eco, 0) + COALESCE(p.transgresion, 0) + COALESCE(p.katarsis, 0))
-            / NULLIF(
-                (CASE WHEN p.eco IS NOT NULL THEN 1 ELSE 0 END) +
-                (CASE WHEN p.transgresion IS NOT NULL THEN 1 ELSE 0 END) +
-                (CASE WHEN p.katarsis IS NOT NULL THEN 1 ELSE 0 END),
-                0
-              )
-          ) + CASE WHEN a.usuario_id IS NOT NULL THEN ${bonusUsuario} ELSE 0 END
+          (COALESCE(p.eco, 0) + COALESCE(p.transgresion, 0) + COALESCE(p.katarsis, 0))
+          / NULLIF(
+              (CASE WHEN p.eco IS NOT NULL THEN 1 ELSE 0 END) +
+              (CASE WHEN p.transgresion IS NOT NULL THEN 1 ELSE 0 END) +
+              (CASE WHEN p.katarsis IS NOT NULL THEN 1 ELSE 0 END),
+              0
+            )
         ) DESC NULLS LAST,
         a.fecha_fallecimiento ASC NULLS LAST,
         p.id ASC
@@ -283,6 +373,10 @@ router.post('/guardar-version', async (req, res) => {
     contenido = '',
     plainText,
     editorStateJSON = null,
+    hito_vital,
+    hitoVital,
+    temas,
+    temas_clave,
     modoDirecto = false,
     sinVersiones = false,
     publicar = false,
@@ -371,6 +465,7 @@ router.post('/guardar-version', async (req, res) => {
     let targetPoemId = Number.isInteger(parsedId) && parsedId > 0 ? parsedId : null;
     let estadoActual = 'borrador';
     let esPoemaAjeno = false;
+    let temasFinales = [];
 
     const lexicalObj =
       typeof editorStateJSON === 'string'
@@ -384,18 +479,29 @@ router.post('/guardar-version', async (req, res) => {
         : editorStateJSON;
 
     if (!targetPoemId) {
+      const resolvedNew = resolveTemasClaveForSave({
+        hito_vital,
+        hitoVital,
+        temas,
+        temas_clave,
+        existingTemasClave: [],
+      });
+      temasFinales = resolvedNew ?? [];
+
       const analisisPayload = lexicalObj ? JSON.stringify({ lexical_state: lexicalObj }) : null;
       const insertPoema = await client.query(
-        `INSERT INTO public.poemas (titulo, autor_id, estado, analisis_orfeo)
-         VALUES ($1, $2, 'borrador', $3::jsonb)
-         RETURNING id, titulo, autor_id, estado, fecha_creacion`,
-        [tituloFinal, autorId, analisisPayload]
+        `INSERT INTO public.poemas (titulo, autor_id, estado, temas_clave, analisis_orfeo)
+         VALUES ($1, $2, 'borrador', $3::jsonb, $4::jsonb)
+         RETURNING id, titulo, autor_id, estado, temas_clave, fecha_creacion`,
+        [tituloFinal, autorId, JSON.stringify(temasFinales), analisisPayload]
       );
       targetPoemId = insertPoema.rows[0].id;
       estadoActual = insertPoema.rows[0].estado || 'borrador';
+      const insSplit = splitTemasClave(insertPoema.rows[0].temas_clave);
+      temasFinales = composeTemasClave(insSplit.hitoVital, insSplit.tags);
     } else {
       const checkPoema = await client.query(
-        'SELECT id, autor_id, estado, analisis_orfeo FROM public.poemas WHERE id = $1',
+        'SELECT id, autor_id, estado, temas_clave, analisis_orfeo FROM public.poemas WHERE id = $1',
         [targetPoemId]
       );
       if (checkPoema.rowCount === 0) {
@@ -411,6 +517,17 @@ router.post('/guardar-version', async (req, res) => {
 
       estadoActual = checkPoema.rows[0].estado || 'borrador';
 
+      const resolvedUpdate = resolveTemasClaveForSave({
+        hito_vital,
+        hitoVital,
+        temas,
+        temas_clave,
+        existingTemasClave: checkPoema.rows[0].temas_clave,
+      });
+      const curSplit = splitTemasClave(checkPoema.rows[0].temas_clave);
+      temasFinales =
+        resolvedUpdate ?? composeTemasClave(curSplit.hitoVital, curSplit.tags);
+
       const analisisActual =
         checkPoema.rows[0].analisis_orfeo && typeof checkPoema.rows[0].analisis_orfeo === 'object'
           ? checkPoema.rows[0].analisis_orfeo
@@ -423,9 +540,10 @@ router.post('/guardar-version', async (req, res) => {
       await client.query(
         `UPDATE public.poemas
          SET titulo = $1,
-             analisis_orfeo = $2::jsonb
-         WHERE id = $3`,
-        [tituloFinal, siguienteAnalisis, targetPoemId]
+             temas_clave = $2::jsonb,
+             analisis_orfeo = $3::jsonb
+         WHERE id = $4`,
+        [tituloFinal, JSON.stringify(temasFinales), siguienteAnalisis, targetPoemId]
       );
     }
 
@@ -473,11 +591,15 @@ router.post('/guardar-version', async (req, res) => {
 
     await client.query('COMMIT');
 
+    const { hitoVital: respHito } = splitTemasClave(temasFinales);
+
     return res.status(200).json({
       ok: true,
       poemId: targetPoemId,
       titulo: tituloFinal,
       estado: estadoActual,
+      hito_vital: respHito || null,
+      temas_clave: temasFinales,
       version: savedVersion,
       text_hash: computeTextHash(textoFinal),
       omitirVersiones,
@@ -987,9 +1109,18 @@ router.get('/:id/puntuaciones-historial', async (req, res) => {
   }
 });
 
+const PG_INT_MAX = 2147483647;
+
+function parsePgIntId(value) {
+  if (value === null || value === undefined || value === '') return null;
+  const num = Number(value);
+  if (!Number.isInteger(num) || num <= 0 || num > PG_INT_MAX) return null;
+  return num;
+}
+
 router.post('/:id/publicar', async (req, res) => {
-  const poemaId = Number.parseInt(req.params.id, 10);
-  if (!Number.isInteger(poemaId) || poemaId <= 0) {
+  const poemaId = parsePgIntId(req.params.id);
+  if (!poemaId) {
     return res.status(400).json({ error: 'ID de poema inválido' });
   }
 
@@ -997,10 +1128,14 @@ router.post('/:id/publicar', async (req, res) => {
     userId = null,
     email = null,
     versionId = null,
+    hito_vital,
+    hitoVital,
+    temas,
+    temas_clave,
   } = req.body || {};
 
-  const numericUserId = Number(userId);
-  const hasValidUserId = Number.isInteger(numericUserId) && numericUserId > 0;
+  const numericUserId = parsePgIntId(userId);
+  const hasValidUserId = Boolean(numericUserId);
   const normalizedEmail = typeof email === 'string' ? email.trim().toLowerCase() : '';
 
   if (!hasValidUserId && !normalizedEmail) {
@@ -1013,9 +1148,10 @@ router.post('/:id/publicar', async (req, res) => {
     await client.query('BEGIN');
 
     const poemaRes = await client.query(
-      `SELECT id, titulo, autor_id, estado, version_publicada_id
+      `SELECT id, titulo, autor_id, estado, version_publicada_id, temas_clave
        FROM public.poemas
-       WHERE id = $1`,
+       WHERE id = $1
+       FOR UPDATE`,
       [poemaId]
     );
     if (poemaRes.rowCount === 0) {
@@ -1025,9 +1161,7 @@ router.post('/:id/publicar', async (req, res) => {
 
     const poema = poemaRes.rows[0];
 
-    let autorId = null;
     let usuarioRow = null;
-
     if (hasValidUserId) {
       const userRes = await client.query(
         'SELECT id, nombre, email, rol FROM public.usuarios WHERE id = $1',
@@ -1035,7 +1169,6 @@ router.post('/:id/publicar', async (req, res) => {
       );
       if (userRes.rowCount > 0) usuarioRow = userRes.rows[0];
     }
-
     if (!usuarioRow && normalizedEmail) {
       const byEmailRes = await client.query(
         'SELECT id, nombre, email, rol FROM public.usuarios WHERE LOWER(TRIM(email)) = $1',
@@ -1044,83 +1177,98 @@ router.post('/:id/publicar', async (req, res) => {
       if (byEmailRes.rowCount > 0) usuarioRow = byEmailRes.rows[0];
     }
 
-    if (usuarioRow) {
-      const autorRes = await client.query(
-        'SELECT id FROM public.autores WHERE usuario_id = $1',
-        [usuarioRow.id]
-      );
-      if (autorRes.rowCount > 0) autorId = autorRes.rows[0].id;
-    } else if (hasValidUserId) {
-      const autorByIdRes = await client.query(
-        'SELECT id FROM public.autores WHERE id = $1',
-        [numericUserId]
-      );
-      if (autorByIdRes.rowCount > 0) autorId = autorByIdRes.rows[0].id;
-    }
-
     const admin = await esAdmin(client, {
-      userId: usuarioRow?.id ?? (hasValidUserId ? numericUserId : null),
+      userId: usuarioRow?.id ?? numericUserId,
       email: usuarioRow?.email ?? normalizedEmail,
     });
 
-    if (!admin && (!autorId || poema.autor_id !== autorId)) {
+    let esAutor = false;
+    if (!admin) {
+      const autorRes = await client.query(
+        `SELECT a.id
+         FROM public.autores a
+         LEFT JOIN public.usuarios u ON u.id = a.usuario_id
+         WHERE ($1::int IS NOT NULL AND (a.usuario_id = $1 OR a.id = $1))
+            OR ($2::text <> '' AND LOWER(TRIM(u.email)) = $2)`,
+        [usuarioRow?.id ?? numericUserId, usuarioRow?.email ?? normalizedEmail]
+      );
+      esAutor = autorRes.rows.some((r) => r.id === poema.autor_id);
+    }
+
+    if (!admin && !esAutor) {
       await client.query('ROLLBACK');
       return res.status(403).json({ error: 'No tienes permiso para publicar este poema' });
     }
 
-    let targetVersionId = null;
-    const requestedVersionId =
-      versionId !== null && versionId !== undefined && versionId !== ''
-        ? Number.parseInt(versionId, 10)
-        : null;
+    const targetVersionId = parsePgIntId(versionId) ?? poema.version_publicada_id ?? null;
 
-    if (Number.isInteger(requestedVersionId) && requestedVersionId > 0) {
+    let versionPublicada = null;
+    if (targetVersionId) {
       const verRes = await client.query(
-        `SELECT id, contenido
+        `SELECT *
          FROM public.versiones_poema
          WHERE id = $1 AND poema_id = $2`,
-        [requestedVersionId, poemaId]
+        [targetVersionId, poemaId]
       );
       if (verRes.rowCount === 0) {
         await client.query('ROLLBACK');
         return res.status(404).json({ error: 'Versión no encontrada para este poema' });
       }
-      targetVersionId = verRes.rows[0].id;
-    } else {
-      const latestRes = await client.query(
-        `SELECT id
-         FROM public.versiones_poema
-         WHERE poema_id = $1
-         ORDER BY id DESC
-         LIMIT 1`,
-        [poemaId]
-      );
-      if (latestRes.rowCount > 0) {
-        targetVersionId = latestRes.rows[0].id;
+      versionPublicada = verRes.rows[0];
+    }
+
+    const resolvedTemas = resolveTemasClaveForSave({
+      hito_vital,
+      hitoVital,
+      temas,
+      temas_clave,
+      existingTemasClave: poema.temas_clave,
+    });
+    const currentSplit = splitTemasClave(poema.temas_clave);
+    const temasFinales =
+      resolvedTemas ?? composeTemasClave(currentSplit.hitoVital, currentSplit.tags);
+
+    const updRes = await client.query(
+      `UPDATE public.poemas
+       SET estado = 'publicado',
+           version_publicada_id = COALESCE($1, version_publicada_id),
+           temas_clave = $2::jsonb
+       WHERE id = $3
+       RETURNING id, titulo, estado, version_publicada_id, temas_clave`,
+      [versionPublicada?.id ?? null, JSON.stringify(temasFinales), poemaId]
+    );
+
+    if (versionPublicada?.contenido) {
+      await client.query('SAVEPOINT sp_estructura_pub');
+      try {
+        await reemplazarEstructuraPoema(client, poemaId, versionPublicada.contenido);
+        await client.query('RELEASE SAVEPOINT sp_estructura_pub');
+      } catch (structErr) {
+        await client.query('ROLLBACK TO SAVEPOINT sp_estructura_pub');
+        console.warn('⚠️ Aviso al sincronizar estructura al publicar:', structErr.message);
       }
     }
 
-    const updateRes = await client.query(
-      `UPDATE public.poemas
-       SET estado = 'publicado',
-           version_publicada_id = COALESCE($1, version_publicada_id)
-       WHERE id = $2
-       RETURNING id, titulo, estado, version_publicada_id`,
-      [targetVersionId, poemaId]
-    );
-
     await client.query('COMMIT');
+
+    const { hitoVital: respHito } = splitTemasClave(updRes.rows[0].temas_clave);
 
     res.set('Cache-Control', 'no-store');
     return res.status(200).json({
       ok: true,
-      poema: updateRes.rows[0],
+      poemId: updRes.rows[0].id,
+      titulo: updRes.rows[0].titulo,
+      estado: updRes.rows[0].estado,
+      version_publicada_id: updRes.rows[0].version_publicada_id,
+      versionPublicada,
+      hito_vital: respHito || null,
+      temas_clave: updRes.rows[0].temas_clave,
     });
   } catch (err) {
     try {
       await client.query('ROLLBACK');
     } catch (_) {}
-    console.error('🔥 Error en /publicar:', err.message);
+    console.error('🔥 Error en /:id/publicar:', err.message);
     return res.status(500).json({
       error: 'Error al publicar el poema',
       detalle: err.message,
@@ -1476,6 +1624,289 @@ router.post('/:id/metricas', async (req, res) => {
     if (client) client.release();
   }
 });
+function normalizeTagQuery(value) {
+  return String(value ?? '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+router.get('/tags', async (req, res) => {
+  const qRaw = String(req.query.q ?? '').trim();
+  const qNorm = normalizeTagQuery(qRaw);
+  const tokens = qNorm ? qNorm.split(' ').filter(Boolean) : [];
+
+  const parsedLimit = Number.parseInt(req.query.limit, 10);
+  const limit = Number.isFinite(parsedLimit)
+    ? Math.min(Math.max(parsedLimit, 1), 50)
+    : 20;
+
+  const includeOrphans = req.query.includeOrphans === '1';
+
+  let client;
+  try {
+    client = await pool.connect();
+
+    const buildQuery = (useUnaccent) => {
+      const fn = useUnaccent ? 'public.unaccent' : '';
+      const normSql = (expr) =>
+        useUnaccent
+          ? `LOWER(${fn}(BTRIM(${expr})))`
+          : `LOWER(TRANSLATE(BTRIM(${expr}), 'áéíóúüñÁÉÍÓÚÜÑ', 'aeiouunaeiouun'))`;
+
+      const orphanCte = includeOrphans
+        ? `
+          UNION ALL
+          SELECT NULL::int AS poema_id, LOWER(BTRIM(t.nombre)) AS tag
+          FROM public.temas t
+        `
+        : '';
+
+      return `
+        WITH jsonb_tags AS (
+          SELECT
+            p.id AS poema_id,
+            LOWER(BTRIM(elem)) AS tag
+          FROM public.poemas p
+          CROSS JOIN LATERAL jsonb_array_elements_text(
+            CASE
+              WHEN jsonb_typeof(p.temas_clave) = 'array' THEN p.temas_clave
+              WHEN jsonb_typeof(p.temas_clave) = 'string'
+                   AND LEFT(BTRIM(p.temas_clave #>> '{}'), 1) = '['
+                   AND (p.temas_clave #>> '{}') IS NOT NULL
+                THEN (p.temas_clave #>> '{}')::jsonb
+              ELSE '[]'::jsonb
+            END
+          ) AS elem
+          WHERE p.temas_clave IS NOT NULL
+        ),
+        rel_tags AS (
+          SELECT
+            pt.poema_id,
+            LOWER(BTRIM(t.nombre)) AS tag
+          FROM public.poema_temas pt
+          JOIN public.temas t ON t.id = pt.tema_id
+        ),
+        all_tags AS (
+          SELECT poema_id, tag FROM jsonb_tags WHERE tag <> ''
+          UNION
+          SELECT poema_id, tag FROM rel_tags WHERE tag <> ''
+          ${orphanCte}
+        ),
+        agg AS (
+          SELECT
+            tag,
+            COUNT(DISTINCT poema_id)::int AS poemas_count,
+            COALESCE(ARRAY_AGG(DISTINCT poema_id ORDER BY poema_id) FILTER (WHERE poema_id IS NOT NULL), '{}') AS poema_ids
+          FROM all_tags
+          GROUP BY tag
+        ),
+        scored AS (
+          SELECT
+            tag,
+            poemas_count,
+            poema_ids[1:8] AS poema_ids_muestra,
+            ${normSql('tag')} AS tag_norm
+          FROM agg
+          WHERE tag IS NOT NULL AND tag <> ''
+        )
+        SELECT
+          tag,
+          poemas_count,
+          poema_ids_muestra,
+          (tag_norm = $1) AS exact_match
+        FROM scored
+        WHERE (
+          $1 = ''
+          OR (
+            tag_norm LIKE '%' || $1 || '%'
+            AND (
+              CARDINALITY($2::text[]) = 0
+              OR NOT EXISTS (
+                SELECT 1
+                FROM unnest($2::text[]) AS tok
+                WHERE tag_norm NOT LIKE '%' || tok || '%'
+              )
+            )
+          )
+        )
+        ORDER BY
+          CASE
+            WHEN $1 = '' THEN 2
+            WHEN tag_norm = $1 THEN 0
+            WHEN tag_norm LIKE $1 || '%' THEN 1
+            ELSE 2
+          END ASC,
+          poemas_count DESC,
+          tag ASC
+        LIMIT $3;
+      `;
+    };
+
+    let result;
+    try {
+      result = await client.query(buildQuery(true), [qNorm, tokens, limit]);
+    } catch (unaccentErr) {
+      const msg = String(unaccentErr?.message || '');
+      if (msg.includes('unaccent')) {
+        result = await client.query(buildQuery(false), [qNorm, tokens, limit]);
+      } else {
+        throw unaccentErr;
+      }
+    }
+
+    res.set('Cache-Control', 'public, max-age=60');
+    return res.json({
+      query: qRaw,
+      tags: result.rows.map((r) => r.tag),
+      items: result.rows,
+    });
+  } catch (err) {
+    console.error('🔥 Error en GET /tags:', err.message);
+    return res.status(500).json({
+      error: 'Error al buscar tags',
+      detalle: err.message,
+    });
+  } finally {
+    if (client) client.release();
+  }
+});
+router.post('/:id/tags', async (req, res) => {
+  const poemaId = Number.parseInt(req.params.id, 10);
+  if (!Number.isInteger(poemaId) || poemaId <= 0) {
+    return res.status(400).json({ error: 'ID de poema inválido' });
+  }
+
+  const {
+    userId = null,
+    email = null,
+    tags,
+    temas,
+    temas_clave,
+    mode = 'replace', // 'replace' | 'add' | 'remove'
+  } = req.body || {};
+
+  const numericUserId = Number(userId);
+  const hasValidUserId = Number.isInteger(numericUserId) && numericUserId > 0;
+  const normalizedEmail = typeof email === 'string' ? email.trim().toLowerCase() : '';
+
+  if (!hasValidUserId && !normalizedEmail) {
+    return res.status(400).json({ error: 'userId o email válido es obligatorio' });
+  }
+
+  const rawInput =
+    tags !== undefined ? tags : temas !== undefined ? temas : temas_clave;
+
+  if (rawInput === undefined) {
+    return res.status(400).json({
+      error: 'Debes enviar tags, temas o temas_clave',
+    });
+  }
+
+  const modo = ['replace', 'add', 'remove'].includes(String(mode).toLowerCase())
+    ? String(mode).toLowerCase()
+    : 'replace';
+
+  const inputTags = normalizeTagsInput(rawInput, 20);
+
+  let client;
+  try {
+    client = await pool.connect();
+    await client.query('BEGIN');
+
+    let usuarioRow = null;
+    if (hasValidUserId) {
+      const u = await client.query(
+        'SELECT id, email, rol FROM public.usuarios WHERE id = $1',
+        [numericUserId]
+      );
+      if (u.rowCount > 0) usuarioRow = u.rows[0];
+    }
+    if (!usuarioRow && normalizedEmail) {
+      const u = await client.query(
+        'SELECT id, email, rol FROM public.usuarios WHERE LOWER(TRIM(email)) = $1',
+        [normalizedEmail]
+      );
+      if (u.rowCount > 0) usuarioRow = u.rows[0];
+    }
+    if (!usuarioRow) {
+      await client.query('ROLLBACK');
+      return res.status(404).json({ error: 'Usuario no encontrado' });
+    }
+
+    const poemaRes = await client.query(
+      `SELECT id, titulo, autor_id, temas_clave
+       FROM public.poemas
+       WHERE id = $1
+       FOR UPDATE`,
+      [poemaId]
+    );
+    if (poemaRes.rowCount === 0) {
+      await client.query('ROLLBACK');
+      return res.status(404).json({ error: 'Poema no encontrado' });
+    }
+    const poema = poemaRes.rows[0];
+
+    const admin = await esAdmin(client, {
+      userId: usuarioRow.id,
+      email: usuarioRow.email,
+    });
+
+    let esAutor = false;
+    if (!admin) {
+      const autorRes = await client.query(
+        'SELECT id FROM public.autores WHERE usuario_id = $1',
+        [usuarioRow.id]
+      );
+      esAutor = autorRes.rows.some((r) => r.id === poema.autor_id);
+    }
+
+    if (!admin && !esAutor) {
+      await client.query('ROLLBACK');
+      return res.status(403).json({ error: 'No tienes permiso para modificar este poema' });
+    }
+
+    const actuales = Array.isArray(poema.temas_clave)
+      ? normalizeTagsInput(poema.temas_clave, 20)
+      : [];
+
+    let siguientes;
+    if (modo === 'add') {
+      siguientes = Array.from(new Set([...actuales, ...inputTags])).slice(0, 10);
+    } else if (modo === 'remove') {
+      const quitar = new Set(inputTags);
+      siguientes = actuales.filter((t) => !quitar.has(t));
+    } else {
+      siguientes = inputTags.slice(0, 10);
+    }
+
+    const temasFinales = await sincronizarTemasPoema(client, poemaId, siguientes);
+
+    await client.query('COMMIT');
+    res.set('Cache-Control', 'no-store');
+    return res.status(200).json({
+      ok: true,
+      poemId,
+      titulo: poema.titulo,
+      mode: modo,
+      tags: temasFinales,
+      temas_clave: temasFinales,
+    });
+  } catch (err) {
+    try {
+      await client.query('ROLLBACK');
+    } catch (_) {}
+    console.error('🔥 Error en POST /:id/tags:', err.message);
+    return res.status(500).json({
+      error: 'Error al guardar las tags del poema',
+      detalle: err.message,
+    });
+  } finally {
+    if (client) client.release();
+  }
+});
 
 // --- RUTA GENÉRICA /:id (al final) ---
 
@@ -1569,4 +2000,105 @@ router.get('/:id', async (req, res) => {
   }
 });
 
+
+function normalizeTemasClave(input) {
+  const list = Array.isArray(input)
+    ? input
+    : typeof input === 'string'
+    ? input.split(',')
+    : [];
+  return Array.from(
+    new Set(
+      list
+        .map((t) => (typeof t === 'string' ? t : t?.nombre ?? t?.tema ?? ''))
+        .map((t) => String(t).trim().toLowerCase())
+        .filter(Boolean)
+    )
+  ).slice(0, 10);
+}
+
+router.post('/:id/hito-vital', async (req, res) => {
+  const poemaId = parsePgIntId(req.params.id);
+  if (!poemaId) {
+    return res.status(400).json({ error: 'ID de poema inválido' });
+  }
+
+  const { userId = null, email = null, hito_vital, hitoVital } = req.body || {};
+  const rawHito = hito_vital !== undefined ? hito_vital : hitoVital;
+  const numericUserId = parsePgIntId(userId);
+  const normalizedEmail = typeof email === 'string' ? email.trim().toLowerCase() : '';
+
+  if (!numericUserId && !normalizedEmail) {
+    return res.status(400).json({ error: 'userId o email válido es obligatorio' });
+  }
+
+  const limpiarHito = rawHito === null || rawHito === '' || rawHito === false;
+  const hitoNormalizado = limpiarHito ? null : normalizeHitoVital(rawHito);
+  if (!limpiarHito && !hitoNormalizado) {
+    return res.status(400).json({ error: 'hito_vital no válido' });
+  }
+
+  let client;
+  try {
+    client = await pool.connect();
+    await client.query('BEGIN');
+
+    const poemaRes = await client.query(
+      'SELECT id, titulo, autor_id, hito_vital FROM public.poemas WHERE id = $1 FOR UPDATE',
+      [poemaId]
+    );
+    if (poemaRes.rowCount === 0) {
+      await client.query('ROLLBACK');
+      return res.status(404).json({ error: 'Poema no encontrado' });
+    }
+    const poema = poemaRes.rows[0];
+
+    const admin = await esAdmin(client, { userId: numericUserId, email: normalizedEmail });
+    let esAutor = false;
+    if (!admin) {
+      const autorRes = await client.query(
+        `SELECT a.id
+         FROM public.autores a
+         LEFT JOIN public.usuarios u ON u.id = a.usuario_id
+         WHERE ($1::int IS NOT NULL AND (a.usuario_id = $1 OR a.id = $1))
+            OR ($2::text <> '' AND LOWER(TRIM(u.email)) = $2)`,
+        [numericUserId, normalizedEmail]
+      );
+      esAutor = autorRes.rows.some((r) => r.id === poema.autor_id);
+    }
+
+    if (!admin && !esAutor) {
+      await client.query('ROLLBACK');
+      return res.status(403).json({ error: 'No tienes permiso para modificar este poema' });
+    }
+
+    const updRes = await client.query(
+      `UPDATE public.poemas
+       SET hito_vital = $1
+       WHERE id = $2
+       RETURNING id, titulo, hito_vital`,
+      [hitoNormalizado, poemaId]
+    );
+
+    await client.query('COMMIT');
+    res.set('Cache-Control', 'no-store');
+    return res.status(200).json({
+      ok: true,
+      poemId: updRes.rows[0].id,
+      titulo: updRes.rows[0].titulo,
+      hito_vital: updRes.rows[0].hito_vital,
+    });
+  } catch (err) {
+    try {
+      await client.query('ROLLBACK');
+    } catch (_) {}
+    console.error('🔥 Error en POST /:id/hito-vital:', err.message);
+    return res.status(500).json({
+      error: 'Error al actualizar el hito vital',
+      detalle: err.message,
+    });
+  } finally {
+    if (client) client.release();
+  }
+});
 module.exports = router;
