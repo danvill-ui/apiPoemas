@@ -2179,54 +2179,62 @@ router.get('/:id/comentarios', async (req, res) => {
 });
 
 // POST /:id/comentarios
-router.get('/:id/comentarios', async (req, res) => {
+// POST /:id/comentarios
+router.post('/:id/comentarios', async (req, res) => {
   const poemId = parsePositiveIntId(req.params.id);
+  const { userId } = getComentarioActor(req);
+  const padreId = req.body?.padre_id ? parsePositiveIntId(req.body.padre_id) : null;
+  const texto = typeof req.body?.comentario === 'string' ? req.body.comentario.trim() : '';
+
   if (!poemId) {
     return res.status(400).json({ error: 'ID de poema no válido' });
   }
-
-  const limit = Math.min(100, Math.max(1, parseInt(req.query.limit, 10) || 50));
-  const offset = Math.max(0, parseInt(req.query.offset, 10) || 0);
+  if (!userId) {
+    return res.status(401).json({ error: 'Usuario no autenticado' });
+  }
+  if (req.body?.padre_id && !padreId) {
+    return res.status(400).json({ error: 'padre_id no válido' });
+  }
+  if (!texto || texto.length > 2000) {
+    return res.status(400).json({ error: 'El comentario debe tener entre 1 y 2000 caracteres' });
+  }
 
   let client;
   try {
     client = await pool.connect();
 
-    const countRes = await client.query(
-      `SELECT COUNT(*)::int AS total
-         FROM public.poema_comentarios
-        WHERE poema_id = $1
-          AND estado = 'visible'`,
-      [poemId]
-    );
-    const total = countRes.rows[0]?.total ?? 0;
+    const poemaRes = await client.query('SELECT id FROM public.poemas WHERE id = $1', [poemId]);
+    if (poemaRes.rowCount === 0) {
+      return res.status(404).json({ error: 'Poema no encontrado' });
+    }
+
+    if (padreId) {
+      const padreRes = await client.query(
+        `SELECT id FROM public.poema_comentarios
+          WHERE id = $1 AND poema_id = $2 AND estado = 'visible'`,
+        [padreId, poemId]
+      );
+      if (padreRes.rowCount === 0) {
+        return res.status(400).json({ error: 'El comentario padre no existe en este poema' });
+      }
+    }
 
     const { rows } = await client.query(
-      `SELECT c.id,
-              c.poema_id,
-              c.usuario_id,
-              u.nombre AS autor_nombre,
-              c.padre_id,
-              c.comentario,
-              c.creado_en,
-              c.actualizado_en
-         FROM public.poema_comentarios c
-         JOIN public.usuarios u ON u.id = c.usuario_id
-        WHERE c.poema_id = $1
-          AND c.estado = 'visible'
-        ORDER BY c.creado_en ASC
-        LIMIT $2 OFFSET $3`,
-      [poemId, limit, offset]
+      `INSERT INTO public.poema_comentarios (poema_id, usuario_id, padre_id, comentario)
+       VALUES ($1, $2, $3, $4)
+       RETURNING id, poema_id, usuario_id, padre_id, comentario, estado, creado_en, actualizado_en`,
+      [poemId, userId, padreId, texto]
     );
 
-    return res.json({ comentarios: rows, total });
+    return res.status(201).json({ comentario: rows[0] });
   } catch (err) {
-    console.error('❌ Error al listar comentarios:', err.message);
-    return res.status(500).json({ error: 'Error al obtener los comentarios' });
+    console.error('❌ Error al crear comentario:', err.message);
+    return res.status(500).json({ error: 'Error al guardar el comentario' });
   } finally {
     if (client) client.release();
   }
 });
+
 
 // PATCH /:id/comentarios/:comentarioId
 router.patch('/:id/comentarios/:comentarioId', async (req, res) => {
