@@ -42,30 +42,54 @@ router.get('/search', async (req, res) => {
 router.get('/top/destacados', async (req, res) => {
   try {
     const query = `
-      SELECT 
-        a.id, 
-        a.nombre, 
-        a.imagen_url, 
-        a.biografia,
-        COUNT(p.id) AS cantidad_poemas
-      FROM public.autores a
-      JOIN public.poemas p ON a.id = p.autor_id
-      WHERE a.imagen_url IS NOT NULL
-        AND BTRIM(a.imagen_url) <> ''
-        AND (
-          (
-            a.fecha_fallecimiento < '2000-01-01'
-            AND a.nombre ~* '(^|\\s)d'
-          )
-          OR a.usuario_id IS NOT NULL
-        )
-      GROUP BY a.id, a.nombre, a.imagen_url, a.biografia
-      HAVING
-        (a.usuario_id IS NOT NULL AND COUNT(p.id) >= 1)
-        OR COUNT(p.id) >= 10
-      ORDER BY RANDOM()
-      LIMIT 4;
+      WITH antiguos AS (
+        SELECT
+          a.id,
+          a.nombre,
+          a.imagen_url,
+          a.biografia,
+          COUNT(p.id) AS cantidad_poemas,
+          'antiguo' AS tipo_destacado
+        FROM public.autores a
+        JOIN public.poemas p ON a.id = p.autor_id
+        WHERE a.imagen_url IS NOT NULL
+          AND BTRIM(a.imagen_url) <> ''
+          AND a.usuario_id IS NULL
+          AND a.fecha_fallecimiento < '2000-01-01'
+          AND a.nombre ~* '(^|\\s)d'
+        GROUP BY a.id, a.nombre, a.imagen_url, a.biografia
+        HAVING COUNT(p.id) >= 10
+        ORDER BY RANDOM()
+        LIMIT 2
+      ),
+      nuevos AS (
+        SELECT
+          a.id,
+          a.nombre,
+          a.imagen_url,
+          a.biografia,
+          COUNT(p.id) AS cantidad_poemas,
+          'nuevo' AS tipo_destacado
+        FROM public.autores a
+        LEFT JOIN public.poemas p ON a.id = p.autor_id
+        WHERE a.imagen_url IS NOT NULL
+          AND BTRIM(a.imagen_url) <> ''
+          AND a.usuario_id IS NOT NULL
+        GROUP BY a.id, a.nombre, a.imagen_url, a.biografia
+        HAVING COUNT(p.id) >= 1
+        ORDER BY RANDOM()
+        LIMIT 2
+      ),
+      combinados AS (
+        SELECT * FROM antiguos
+        UNION ALL
+        SELECT * FROM nuevos
+      )
+      SELECT id, nombre, imagen_url, biografia, cantidad_poemas, tipo_destacado
+      FROM combinados
+      ORDER BY RANDOM();
     `;
+
     const result = await pool.query(query);
     res.json(result.rows);
   } catch (err) {
