@@ -52,10 +52,17 @@ router.get('/top/destacados', async (req, res) => {
       JOIN public.poemas p ON a.id = p.autor_id
       WHERE a.imagen_url IS NOT NULL
         AND BTRIM(a.imagen_url) <> ''
-        AND a.fecha_fallecimiento < '2000-01-01'
-        AND a.nombre ~* '(^|\\s)d'
+        AND (
+          (
+            a.fecha_fallecimiento < '2000-01-01'
+            AND a.nombre ~* '(^|\\s)d'
+          )
+          OR a.usuario_id IS NOT NULL
+        )
       GROUP BY a.id, a.nombre, a.imagen_url, a.biografia
-      HAVING COUNT(p.id) >= 10
+      HAVING
+        (a.usuario_id IS NOT NULL AND COUNT(p.id) >= 1)
+        OR COUNT(p.id) >= 10
       ORDER BY RANDOM()
       LIMIT 4;
     `;
