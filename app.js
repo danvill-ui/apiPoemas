@@ -4,6 +4,8 @@ const cors = require('cors');
 const app = express();
 const port = process.env.PORT || 4000;
 
+app.set('trust proxy', 1);
+
 // Orígenes permitidos (local + producción + variables de entorno)
 // Normaliza envOrigins quitando barras finales por si acaso
 const envOrigins = (process.env.CORS_ORIGINS || '')
@@ -19,21 +21,30 @@ const allowedOrigins = [
   ...envOrigins,
 ];
 
+function normalizeOrigin(origin) {
+  if (!origin) return '';
+  return String(origin)
+    .split(',')[0]
+    .trim()
+    .replace(/\/+$/, '');
+}
+
 // 1. CORS con credenciales para peticiones desde el frontend (Next.js)
 const corsOptions = {
   origin(origin, callback) {
     // Permite peticiones sin Origin (curl, Postman, SSR/server-to-server)
     if (!origin) return callback(null, true);
 
+    const normalizedOrigin = normalizeOrigin(origin);
     const isAllowed =
-      allowedOrigins.includes(origin) ||
-      /^https:\/\/[a-z0-9-]+\.vercel\.app$/i.test(origin);
+      allowedOrigins.includes(normalizedOrigin) ||
+      /^https:\/\/[a-z0-9-]+\.vercel\.app$/i.test(normalizedOrigin);
 
     if (isAllowed) {
       return callback(null, true);
     }
 
-    const err = new Error(`Origen no permitido por CORS: ${origin}`);
+    const err = new Error(`Origen no permitido por CORS: ${normalizedOrigin}`);
     err.statusCode = 403;
     return callback(err);
   },

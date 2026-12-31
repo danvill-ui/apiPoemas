@@ -2276,6 +2276,7 @@ router.patch('/:id/comentarios/:comentarioId', async (req, res) => {
 
     return res.json({ comentario: rows[0] });
   } catch (err) {
+    console.error('❌ Error al editar comentario:', err);
     console.error('❌ Error al editar comentario:', err.message);
     return res.status(500).json({ error: 'Error al actualizar el comentario' });
   } finally {
