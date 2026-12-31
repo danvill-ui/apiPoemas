@@ -209,6 +209,7 @@ async function reemplazarEstructuraPoema(client, poemId, textoPlano) {
   }
 }
 
+
 function clasificarEtimologia(rawText) {
   if (!rawText) return 'desconocido';
   const texto = rawText.toLowerCase();
@@ -1947,6 +1948,7 @@ router.get('/:id', async (req, res) => {
          p.forma_metrica AS forma_metrica_id,
          COALESCE(lk.total_likes, 0)::int AS total_likes,
          COALESCE(lk.liked_by_user, false) AS liked_by_user,
+         COALESCE(cm.total_comentarios, 0)::int AS total_comentarios,
          CASE
            WHEN tr.id IS NOT NULL THEN jsonb_build_object(
              'id', tr.id,
@@ -1977,6 +1979,11 @@ router.get('/:id', async (req, res) => {
          FROM public.poema_likes pl
          WHERE pl.poema_id = p.id
        ) lk ON true
+       LEFT JOIN LATERAL (
+         SELECT COUNT(*)::int AS total_comentarios
+         FROM public.poema_comentarios pc
+         WHERE pc.poema_id = p.id
+       ) cm ON true
        WHERE p.id = $1::bigint`,
       [poemaIdNum, userId]
     );
@@ -2025,23 +2032,6 @@ router.get('/:id', async (req, res) => {
     if (client) client.release();
   }
 });
-
-
-function normalizeTemasClave(input) {
-  const list = Array.isArray(input)
-    ? input
-    : typeof input === 'string'
-    ? input.split(',')
-    : [];
-  return Array.from(
-    new Set(
-      list
-        .map((t) => (typeof t === 'string' ? t : t?.nombre ?? t?.tema ?? ''))
-        .map((t) => String(t).trim().toLowerCase())
-        .filter(Boolean)
-    )
-  ).slice(0, 10);
-}
 
 router.post('/:id/hito-vital', async (req, res) => {
   const poemaId = parsePgIntId(req.params.id);
