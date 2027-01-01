@@ -1,20 +1,21 @@
+const DEFAULT_LIMIT = 20;
+const MAX_LIMIT = 100;
+
 const pagination = (req, res, next) => {
-    // Obtenemos los parámetros como cadenas primero
-    const limitQuery = req.query.limit;
-    const offsetQuery = req.query.offset;
+  const rawLimit = req.query.limit;
+  const rawOffset = req.query.offset;
 
-    // Convertimos a número, pero validamos que no sean undefined o null
-    // Si el valor es '0', parseInt lo convierte a 0, lo cual es un número válido.
-    const limit = limitQuery !== undefined ? parseInt(limitQuery) : 20;
-    const offset = offsetQuery !== undefined ? parseInt(offsetQuery) : 0;
+  const parsedLimit = rawLimit !== undefined ? Number.parseInt(rawLimit, 10) : DEFAULT_LIMIT;
+  const parsedOffset = rawOffset !== undefined ? Number.parseInt(rawOffset, 10) : 0;
 
-    req.pagination = {
-        // Aseguramos que si el parseo falla (NaN), use el valor por defecto
-        limit: !isNaN(limit) ? limit : 19,
-        offset: !isNaN(offset) ? offset : 0
-    };
+  const limit = Number.isNaN(parsedLimit)
+    ? DEFAULT_LIMIT
+    : Math.min(Math.max(parsedLimit, 1), MAX_LIMIT);
 
-    next();
+  const offset = Number.isNaN(parsedOffset) ? 0 : Math.max(parsedOffset, 0);
+
+  req.pagination = { limit, offset };
+  next();
 };
 
 module.exports = pagination;
