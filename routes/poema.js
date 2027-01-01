@@ -1344,12 +1344,12 @@ router.get('/:id/relacionados', async (req, res) => {
       ),
       stats_comentarios AS (
         SELECT poema_id, COUNT(*)::int AS num_comentarios
-        FROM public.comentarios_poema
+        FROM public.poema_comentarios
         GROUP BY poema_id
       ),
       stats_likes AS (
         SELECT poema_id, COUNT(*)::int AS num_likes
-        FROM public.likes_poema
+        FROM public.poema_likes
         GROUP BY poema_id
       ),
       poemas_con_distancia AS (
