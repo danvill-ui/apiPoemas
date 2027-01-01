@@ -1302,7 +1302,7 @@ router.get('/:id/relacionados', async (req, res) => {
   const parsedDistance = Number.parseFloat(req.query.distance);
 
   const limit = Number.isNaN(parsedLimit) ? 12 : Math.min(Math.max(parsedLimit, 1), 100);
-  const distance = Number.isNaN(parsedDistance) ? 3 : Math.max(parsedDistance, 0);
+  const distance = Number.isNaN(parsedDistance) ? 25 : Math.max(parsedDistance, 0);
 
   let client;
   try {
@@ -1317,14 +1317,21 @@ router.get('/:id/relacionados', async (req, res) => {
 
   try {
     const actualRes = await client.query(
-      'SELECT eco, transgresion, katarsis, temas_clave FROM public.poemas WHERE id = $1',
+      'SELECT autor_id, eco, transgresion, katarsis, temas_clave FROM public.poemas WHERE id = $1',
       [poemaId]
     );
     if (actualRes.rows.length === 0) {
       return res.status(404).json({ error: 'Poema no encontrado' });
     }
 
-    const { eco, transgresion, katarsis, temas_clave: temasActualesRaw } = actualRes.rows[0];
+    const {
+      autor_id: autorActualId,
+      eco,
+      transgresion,
+      katarsis,
+      temas_clave: temasActualesRaw,
+    } = actualRes.rows[0];
+
     const temasActuales = Array.isArray(temasActualesRaw)
       ? temasActualesRaw.map((t) => String(t).trim().toLowerCase()).filter(Boolean)
       : [];
@@ -1334,6 +1341,16 @@ router.get('/:id/relacionados', async (req, res) => {
         SELECT DISTINCT LOWER(BTRIM(val)) AS tema
         FROM jsonb_array_elements_text($7::jsonb) AS val
         WHERE BTRIM(val) <> ''
+      ),
+      stats_comentarios AS (
+        SELECT poema_id, COUNT(*)::int AS num_comentarios
+        FROM public.comentarios_poema
+        GROUP BY poema_id
+      ),
+      stats_likes AS (
+        SELECT poema_id, COUNT(*)::int AS num_likes
+        FROM public.likes_poema
+        GROUP BY poema_id
       ),
       poemas_con_distancia AS (
         SELECT
@@ -1345,6 +1362,8 @@ router.get('/:id/relacionados', async (req, res) => {
           p.eco,
           p.transgresion,
           p.katarsis,
+          COALESCE(sc.num_comentarios, 0)::int AS num_comentarios,
+          COALESCE(sl.num_likes, 0)::int AS num_likes,
           COALESCE(p.temas_clave, '[]'::jsonb) AS temas_clave,
           CASE
             WHEN jsonb_typeof(COALESCE(p.temas_clave, '[]'::jsonb)) = 'array'
@@ -1372,15 +1391,29 @@ router.get('/:id/relacionados', async (req, res) => {
             ABS(COALESCE(p.eco, 0) - COALESCE($2, 0)) +
             ABS(COALESCE(p.transgresion, 0) - COALESCE($3, 0)) +
             ABS(COALESCE(p.katarsis, 0) - COALESCE($4, 0))
-          ) AS distancia_emocional
+          ) AS distancia_emocional,
+          CASE
+            WHEN $8::int IS NOT NULL AND p.autor_id = $8::int THEN 1
+            ELSE 0
+          END AS mismo_autor
         FROM public.poemas p
         LEFT JOIN public.autores a ON p.autor_id = a.id
+        LEFT JOIN stats_comentarios sc ON sc.poema_id = p.id
+        LEFT JOIN stats_likes sl ON sl.poema_id = p.id
         WHERE p.id != $1
       )
-      SELECT *
+      SELECT
+        *,
+        (distancia_emocional <= $5) AS dentro_umbral
       FROM poemas_con_distancia
-      WHERE distancia_emocional <= $5
-      ORDER BY coincidencias_temas DESC, distancia_emocional ASC, poema_id ASC
+      ORDER BY
+        num_comentarios DESC,
+        num_likes DESC,
+        dentro_umbral DESC,
+        coincidencias_temas DESC,
+        mismo_autor DESC,
+        distancia_emocional ASC,
+        poema_id ASC
       LIMIT $6;
     `;
 
@@ -1392,6 +1425,7 @@ router.get('/:id/relacionados', async (req, res) => {
       distance,
       limit,
       JSON.stringify(temasActuales),
+      autorActualId ?? null,
     ]);
 
     return res.json(result.rows);
